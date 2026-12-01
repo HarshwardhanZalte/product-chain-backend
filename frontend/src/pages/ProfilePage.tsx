@@ -1,10 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { ArrowLeft, ExternalLink, Leaf, Save } from 'lucide-react'
+import { ArrowLeft, ExternalLink, KeyRound, Leaf, Save } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link } from 'react-router-dom'
 import { z } from 'zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { authApi } from '../api/auth'
 import { getApiErrorMessage } from '../api/client'
 import { profileApi } from '../api/profiles'
 import type { Role } from '../api/types'
@@ -43,7 +44,28 @@ const profileFields: Partial<Record<Role, Array<{ name: string; label: string; t
   ],
 }
 
-const profileSchema = z.record(z.string(), z.string())
+const profileSchema = z.record(z.string(), z.string()).superRefine((values, ctx) => {
+  for (const key of ['phone_number', 'contact_number']) {
+    const val = values[key]?.trim()
+    if (val && !/^[+\d][\d\s\-()]{6,19}$/.test(val)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [key],
+        message: 'Enter a valid phone number.',
+      })
+    }
+  }
+  if (values.pincode !== undefined) {
+    const pin = values.pincode.trim()
+    if (pin && !/^[A-Za-z0-9\-\s]{4,10}$/.test(pin)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['pincode'],
+        message: 'Enter a valid pincode.',
+      })
+    }
+  }
+})
 type ProfileValues = Record<string, string>
 
 export function ProfilePage() {
@@ -67,8 +89,13 @@ export function ProfilePage() {
       Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value.trim()])),
     ),
     onSuccess: async () => {
+      const currentStatus = query.data?.verification_status
       await queryClient.invalidateQueries({ queryKey: ['profile'] })
-      notify('Profile information saved.')
+      if (currentStatus === 'VERIFIED') {
+        notify('Profile edit request submitted for admin approval. Your verified account remains active.')
+      } else {
+        notify('Profile information saved.')
+      }
     },
   })
 
@@ -123,7 +150,70 @@ export function ProfilePage() {
           </form>
         </div>
       </Card>
+      <div style={{ marginTop: 18 }}>
+        <ChangePasswordCard />
+      </div>
     </div>
+  )
+}
+
+const passwordSchema = z.object({
+  current_password: z.string().min(1, 'Enter your current password.'),
+  new_password: z.string().min(8, 'New password must be at least 8 characters.'),
+  confirm_new_password: z.string().min(8, 'Confirm your new password.'),
+}).refine((data) => data.new_password === data.confirm_new_password, {
+  message: 'New passwords do not match.',
+  path: ['confirm_new_password'],
+})
+type PasswordValues = z.infer<typeof passwordSchema>
+
+function ChangePasswordCard() {
+  const { notify } = useToast()
+  const form = useForm<PasswordValues>({
+    resolver: zodResolver(passwordSchema),
+    defaultValues: { current_password: '', new_password: '', confirm_new_password: '' },
+  })
+  const mutation = useMutation({
+    mutationFn: (values: PasswordValues) => authApi.changePassword({
+      current_password: values.current_password,
+      new_password: values.new_password,
+    }),
+    onSuccess: () => {
+      form.reset()
+      notify('Password updated successfully.')
+    },
+  })
+
+  return (
+    <Card title="Change password" subtitle="Update your account password. Use at least 8 characters.">
+      <div className="card-body">
+        {mutation.error && <div style={{ marginBottom: 15 }}><ErrorState message={getApiErrorMessage(mutation.error)} /></div>}
+        <form onSubmit={form.handleSubmit((values) => mutation.mutate(values))}>
+          <div className="form-grid">
+            <div className="field span-2">
+              <label htmlFor="current-password">Current password</label>
+              <input autoComplete="current-password" id="current-password" type="password" {...form.register('current_password')} />
+              <FieldError>{form.formState.errors.current_password?.message}</FieldError>
+            </div>
+            <div className="field">
+              <label htmlFor="new-password">New password</label>
+              <input autoComplete="new-password" id="new-password" type="password" {...form.register('new_password')} />
+              <FieldError>{form.formState.errors.new_password?.message}</FieldError>
+            </div>
+            <div className="field">
+              <label htmlFor="confirm-new-password">Confirm new password</label>
+              <input autoComplete="new-password" id="confirm-new-password" type="password" {...form.register('confirm_new_password')} />
+              <FieldError>{form.formState.errors.confirm_new_password?.message}</FieldError>
+            </div>
+          </div>
+          <div className="form-actions">
+            <Button disabled={mutation.isPending} type="submit" variant="secondary">
+              {mutation.isPending ? 'Updating…' : 'Update password'} <KeyRound size={14} />
+            </Button>
+          </div>
+        </form>
+      </div>
+    </Card>
   )
 }
 

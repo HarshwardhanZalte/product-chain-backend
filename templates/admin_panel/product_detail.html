@@ -1,4 +1,74 @@
-{% extends "admin_panel/base.html" %}{% block content %}<h1 class="h3">{{ product.product_name }}</h1>
-<dl class="row bg-white p-3"><dt class="col-sm-3">Batch number</dt><dd class="col-sm-9">{{ product.batch_number }}</dd><dt class="col-sm-3">Manufacturer</dt><dd class="col-sm-9">{{ product.manufacturer.factory_name }}</dd><dt class="col-sm-3">Status</dt><dd class="col-sm-9">{{ product.status }}</dd><dt class="col-sm-3">QR reference</dt><dd class="col-sm-9">{{ product.qr_reference }}</dd></dl>
-<h2 class="h5">Input herb batches</h2><ul>{% for item in product.input_batches.all %}<li>{{ item.herb_batch.batch_id }} - {{ item.quantity_used }} {{ item.unit }}</li>{% empty %}<li>No input batches.</li>{% endfor %}</ul>
-{% if product.qr_code_image %}<img src="{{ product.qr_code_image.url }}" class="img-thumbnail" style="max-width:240px">{% endif %}{% endblock %}
+{% extends "admin_panel/base.html" %}
+{% block title %}{{ product.product_name }}{% endblock %}
+{% block content %}
+<div class="page-heading d-flex justify-content-between align-items-start flex-wrap gap-2">
+  <div>
+    <h1>{{ product.product_name }}</h1>
+    <p>{{ product.product_type }} · Retail Batch {{ product.batch_number }} · QR Ref: {{ product.qr_reference }}</p>
+  </div>
+  <a class="btn btn-outline-secondary btn-sm" href="{% url 'admin_products' %}">Back to products</a>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-lg-8">
+    <div class="card h-100">
+      <div class="card-header">Product &amp; Manufacturing Details</div>
+      <div class="card-body">
+        <dl class="row mb-0">
+          <dt class="col-sm-4">Product ID</dt><dd class="col-sm-8"><code>{{ product.product_id }}</code></dd>
+          <dt class="col-sm-4">Name &amp; Type</dt><dd class="col-sm-8">{{ product.product_name }} ({{ product.product_type }})</dd>
+          <dt class="col-sm-4">Manufacturer</dt><dd class="col-sm-8">{{ product.manufacturer.factory_name }} ({{ product.manufacturer.registration_number }})</dd>
+          <dt class="col-sm-4">Batch Number</dt><dd class="col-sm-8">{{ product.batch_number }}</dd>
+          <dt class="col-sm-4">Quantity</dt><dd class="col-sm-8">{{ product.total_quantity }} {{ product.unit }}</dd>
+          <dt class="col-sm-4">Manufacture Date</dt><dd class="col-sm-8">{{ product.manufacture_date }}</dd>
+          <dt class="col-sm-4">Expiry Date</dt><dd class="col-sm-8">{{ product.expiry_date|default:"—" }}</dd>
+          <dt class="col-sm-4">Status</dt><dd class="col-sm-8"><span class="status-badge status-neutral">{{ product.status }}</span></dd>
+          <dt class="col-sm-4">Manufacturing Run</dt><dd class="col-sm-8">{{ product.manufacturing_record.manufacturing_id }} ({{ product.manufacturing_record.process_date }})</dd>
+          <dt class="col-sm-4">Process Description</dt><dd class="col-sm-8">{{ product.manufacturing_record.process_description|default:"—" }}</dd>
+          <dt class="col-sm-4">Description</dt><dd class="col-sm-8">{{ product.description|default:"—" }}</dd>
+          <dt class="col-sm-4">QR Verification</dt><dd class="col-sm-8"><a href="{% url 'product-verify-html' product.qr_reference %}" target="_blank">Open public verification page</a></dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-header">Product Media &amp; Verification</div>
+      <div class="card-body d-flex flex-column align-items-center gap-3">
+        {% if product.product_image %}
+          <img src="{{ product.product_image.url }}" alt="Product" class="img-thumbnail" style="max-width:200px">
+        {% else %}
+          <span class="text-muted">No product image</span>
+        {% endif %}
+        <div class="w-100 text-center">
+          <div class="small text-muted mb-1">Verification URL</div>
+          <a href="{% url 'product-verify-html' product.qr_reference %}" target="_blank" class="btn btn-sm btn-outline-primary">Open Verification Page</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">Input Herb Batches ({{ product.input_batches.count }})</div>
+  <div class="table-responsive">
+    <table class="table">
+      <thead><tr><th>Batch ID</th><th>Herb</th><th>Origin</th><th>Quantity Used</th><th>Batch Status</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for item in product.input_batches.all %}
+        <tr>
+          <td><code>{{ item.herb_batch.batch_id }}</code></td>
+          <td>{{ item.herb_batch.herb_name }} ({{ item.herb_batch.botanical_name }})</td>
+          <td>{{ item.herb_batch.village }}, {{ item.herb_batch.district }}</td>
+          <td>{{ item.quantity_used }} {{ item.unit }}</td>
+          <td><span class="status-badge status-neutral">{{ item.herb_batch.status }}</span></td>
+          <td><a class="btn btn-sm btn-outline-primary" href="{% url 'admin_batch_detail' item.herb_batch.batch_id %}">View batch</a></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="text-muted">No input batches linked.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

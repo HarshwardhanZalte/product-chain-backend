@@ -13,7 +13,7 @@ import {
   Truck,
   UploadCloud,
 } from 'lucide-react'
-import { useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { z } from 'zod'
@@ -24,6 +24,8 @@ import { farmerApi, type BatchInput } from '../api/farmer'
 import { labApi } from '../api/lab'
 import { participantsApi } from '../api/participants'
 import type { HerbBatch } from '../api/types'
+import { SearchableSelect } from '../components/SearchableSelect'
+import { TraceabilityGraph } from '../components/TraceabilityGraph'
 import { Button, Card, EmptyState, ErrorState, FieldError, LoadingState, Modal, PageHeader, Pagination, StatCard, StatusBadge } from '../components/UI'
 import { useToast } from '../components/ToastProvider'
 import { useAuth } from '../auth/AuthProvider'
@@ -134,10 +136,10 @@ export function FarmerDashboardPage() {
         actions={<Link className="button button-primary" to="/farmer/batches/new"><Plus size={15} /> Register new batch</Link>}
       />
       <div className="stat-grid">
-        <StatCard icon={<Boxes size={16} />} label="Total registered batches" value={counts?.total_batches ?? 0} />
-        <StatCard icon={<Clock3 size={16} />} label="Registered" value={counts?.registered ?? 0} caption="Awaiting the next workflow step" />
-        <StatCard icon={<CheckCircle2 size={16} />} label="Approved" value={counts?.approved ?? 0} />
-        <StatCard icon={<Leaf size={16} />} label="Rejected" value={counts?.rejected ?? 0} />
+        <StatCard icon={<Boxes size={16} />} label="Total registered batches" to="/farmer/batches" value={counts?.total_batches ?? 0} />
+        <StatCard caption="Awaiting the next workflow step" icon={<Clock3 size={16} />} label="Registered" to="/farmer/batches" value={counts?.registered ?? 0} />
+        <StatCard icon={<CheckCircle2 size={16} />} label="Approved" to="/farmer/batches" value={counts?.approved ?? 0} />
+        <StatCard icon={<Leaf size={16} />} label="Rejected" to="/farmer/batches" value={counts?.rejected ?? 0} />
       </div>
       <Card
         title="Recent batches"
@@ -153,18 +155,24 @@ export function FarmerDashboardPage() {
 export function FarmerBatchesPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [search, setSearch] = useState(searchParams.get('search') ?? '')
+  const ordering = searchParams.get('ordering') ?? '-created_at'
   const page = Number(searchParams.get('page') ?? '1')
   const query = useQuery({
     queryKey: ['farmer', 'batches', searchParams.toString()],
     queryFn: () => farmerApi.batches({
       search: searchParams.get('search') ?? undefined,
+      ordering,
       page,
     }),
   })
 
   const submitSearch = (event: FormEvent) => {
     event.preventDefault()
-    setSearchParams(search.trim() ? { search: search.trim(), page: '1' } : {})
+    setSearchParams({
+      ...(search.trim() ? { search: search.trim() } : {}),
+      ordering,
+      page: '1',
+    })
   }
 
   return (
@@ -184,6 +192,23 @@ export function FarmerBatchesPage() {
               <Search size={14} />
               <input aria-label="Search batches" onChange={(event) => setSearch(event.target.value)} placeholder="Search ID, herb, district…" value={search} />
             </label>
+            <select
+              aria-label="Sort batches"
+              className="form-control"
+              onChange={(e) => setSearchParams({
+                ...(search.trim() ? { search: search.trim() } : {}),
+                ordering: e.target.value,
+                page: '1',
+              })}
+              style={{ width: 'auto' }}
+              value={ordering}
+            >
+              <option value="-created_at">Newest first</option>
+              <option value="created_at">Oldest first</option>
+              <option value="-quantity">Highest quantity</option>
+              <option value="quantity">Lowest quantity</option>
+              <option value="status">Status (A-Z)</option>
+            </select>
             <Button type="submit" variant="secondary">Search</Button>
           </form>
         }
@@ -197,6 +222,7 @@ export function FarmerBatchesPage() {
             disabled={query.isFetching}
             onChange={(nextPage) => setSearchParams({
               ...(searchParams.get('search') ? { search: searchParams.get('search')! } : {}),
+              ordering,
               page: String(nextPage),
             })}
             page={page}
@@ -241,6 +267,21 @@ export function RegisterBatchPage() {
     resolver: zodResolver(batchSchema),
     defaultValues: emptyBatchForm,
   })
+
+  useEffect(() => {
+    const now = new Date()
+    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+    const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    if (!form.getValues('collection_time')) form.setValue('collection_time', timeStr)
+    if (!form.getValues('collection_date')) form.setValue('collection_date', dateStr)
+    navigator.geolocation?.getCurrentPosition(
+      (pos) => {
+        if (!form.getValues('latitude')) form.setValue('latitude', pos.coords.latitude.toFixed(6))
+        if (!form.getValues('longitude')) form.setValue('longitude', pos.coords.longitude.toFixed(6))
+      },
+      () => {},
+    )
+  }, [form])
   const mutation = useMutation({
     mutationFn: (input: BatchInput) => farmerApi.createBatch(input),
     onSuccess: async (batch) => {
@@ -397,7 +438,7 @@ function BatchActionModal({
   onClose,
 }: {
   batch: HerbBatch
-  mode: 'lab' | 'transfer'
+  mode: 'lab' | 'transfer' | 'factory'
   onClose: () => void
 }) {
   const { notify } = useToast()
@@ -406,11 +447,22 @@ function BatchActionModal({
   const [working, setWorking] = useState(false)
   const [selectedParticipant, setSelectedParticipant] = useState('')
   const [testType, setTestType] = useState('')
-  const [location, setLocation] = useState('')
+  const [location, setLocation] = useState([batch.village, batch.district, batch.state].filter(Boolean).join(', '))
   const [remarks, setRemarks] = useState('')
+  useEffect(() => {
+    if (mode === 'lab') return
+    navigator.geolocation?.getCurrentPosition(
+      (pos) => {
+        const coords = `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`
+        setLocation((prev) => prev || coords)
+      },
+      () => {},
+    )
+  }, [mode])
+  const targetRole = mode === 'lab' ? 'LAB' : mode === 'factory' ? 'FACTORY' : 'COLLECTOR'
   const participantsQuery = useQuery({
-    queryKey: ['participants', mode === 'lab' ? 'LAB' : 'COLLECTOR'],
-    queryFn: () => participantsApi.list(mode === 'lab' ? 'LAB' : 'COLLECTOR'),
+    queryKey: ['participants', targetRole],
+    queryFn: () => participantsApi.list(targetRole),
   })
 
   const submit = async (event: FormEvent) => {
@@ -418,7 +470,8 @@ function BatchActionModal({
     setWorking(true)
     setMessage('')
     try {
-      if (!selectedParticipant) throw new Error(mode === 'lab' ? 'Select an approved laboratory.' : 'Select an approved Collector.')
+      const roleLabel = mode === 'lab' ? 'laboratory' : mode === 'factory' ? 'Factory' : 'Collector'
+      if (!selectedParticipant) throw new Error(`Select an approved ${roleLabel}.`)
       if (mode === 'lab') {
         if (!testType.trim()) throw new Error('Enter the requested test type.')
         await labApi.submitBatch({
@@ -438,7 +491,11 @@ function BatchActionModal({
           transfer_location: location.trim(),
           remarks,
         })
-        notify('Transfer request created. The recipient must accept it before custody changes.')
+        notify(
+          mode === 'factory'
+            ? 'Direct factory transfer initiated. The Factory must accept receipt.'
+            : 'Transfer request created. The recipient must accept it before custody changes.',
+        )
       }
       await queryClient.invalidateQueries({ queryKey: ['farmer'] })
       onClose()
@@ -449,29 +506,45 @@ function BatchActionModal({
     }
   }
 
-  const roleName = mode === 'lab' ? 'Laboratory' : 'Collector'
+  const roleName = mode === 'lab' ? 'Laboratory' : mode === 'factory' ? 'Factory' : 'Collector'
+  const participantOptions = (participantsQuery.data?.results ?? []).map((participant) => ({
+    value: mode === 'lab' ? participant.profile_id : String(participant.id),
+    label: `${participant.profile_name}${participant.profile_registration_number ? ` · ${participant.profile_registration_number}` : ''}`,
+  }))
+
   return (
     <Modal
-      description={mode === 'lab' ? `Choose a verified Lab for batch ${batch.batch_id}.` : `This backend transfers the full available batch quantity.`}
+      description={
+        mode === 'lab'
+          ? `Choose a verified Lab for batch ${batch.batch_id}.`
+          : mode === 'factory'
+            ? `Direct transfer of lab-verified batch ${batch.batch_id} to an approved Factory.`
+            : `This backend transfers the full available batch quantity.`
+      }
       onClose={onClose}
-      title={mode === 'lab' ? 'Submit for laboratory testing' : 'Transfer batch to Collector'}
+      title={
+        mode === 'lab'
+          ? 'Submit for laboratory testing'
+          : mode === 'factory'
+            ? 'Transfer batch directly to Factory'
+            : 'Transfer batch to Collector'
+      }
     >
       {participantsQuery.isLoading ? <LoadingState label={`Loading approved ${roleName.toLowerCase()}s…`} /> : participantsQuery.error ? (
         <ErrorState message={getApiErrorMessage(participantsQuery.error)} onRetry={() => void participantsQuery.refetch()} />
       ) : (
         <form className="auth-form" onSubmit={submit}>
-          <div className="field">
-            <label htmlFor="action-participant">Verified {roleName}</label>
-            <select id="action-participant" onChange={(event) => setSelectedParticipant(event.target.value)} required value={selectedParticipant}>
-              <option value="">Choose {roleName.toLowerCase()}</option>
-              {(participantsQuery.data?.results ?? []).map((participant) => (
-                <option key={participant.user_id} value={mode === 'lab' ? participant.profile_id : participant.id}>
-                  {participant.profile_name}{participant.profile_registration_number ? ` · ${participant.profile_registration_number}` : ''}
-                </option>
-              ))}
-            </select>
-            {participantsQuery.data?.results.length === 0 && <span className="field-hint">No verified {roleName.toLowerCase()}s are available yet.</span>}
-          </div>
+          <SearchableSelect
+            emptyMessage={`No verified ${roleName.toLowerCase()}s matched.`}
+            id="action-participant"
+            label={`Verified ${roleName}`}
+            onChange={setSelectedParticipant}
+            options={participantOptions}
+            placeholder={`Choose ${roleName.toLowerCase()}`}
+            required
+            searchPlaceholder={`Search verified ${roleName.toLowerCase()}s…`}
+            value={selectedParticipant}
+          />
           {mode === 'lab' ? (
             <div className="field">
               <label htmlFor="test-type">Test type</label>
@@ -511,7 +584,7 @@ export function FarmerBatchDetailPage() {
   const { batchId = '' } = useParams()
   const { user } = useAuth()
   const { notify } = useToast()
-  const [action, setAction] = useState<'lab' | 'transfer' | null>(null)
+  const [action, setAction] = useState<'lab' | 'transfer' | 'factory' | null>(null)
   const batchQuery = useQuery({ queryKey: ['farmer', 'batch', batchId], queryFn: () => farmerApi.batch(batchId), enabled: Boolean(batchId) })
   const historyQuery = useQuery({ queryKey: ['farmer', 'history', batchId], queryFn: () => farmerApi.history(batchId), enabled: Boolean(batchId) })
   const evidenceQuery = useQuery({ queryKey: ['farmer', 'evidence', batchId], queryFn: () => farmerApi.evidence(batchId), enabled: Boolean(batchId) })
@@ -519,7 +592,10 @@ export function FarmerBatchDetailPage() {
   if (batchQuery.isLoading) return <PageContent><LoadingState /></PageContent>
   if (batchQuery.error || !batchQuery.data) return <PageContent><ErrorState message={batchQuery.error ? getApiErrorMessage(batchQuery.error) : 'Batch not found.'} onRetry={() => void batchQuery.refetch()} /></PageContent>
   const batch = batchQuery.data
-  const canEditEvidence = user?.role === 'FARMER' && ['REGISTERED', 'COLLECTED'].includes(batch.status)
+  const isOwnedByFarmer = !batch.current_owner_role || batch.current_owner_role === 'FARMER'
+  const canSubmitOrTransfer = isOwnedByFarmer && ['REGISTERED', 'COLLECTED', 'APPROVED', 'REJECTED'].includes(batch.status)
+  const canDirectFactory = isOwnedByFarmer && batch.status === 'APPROVED'
+  const canEditEvidence = user?.role === 'FARMER' && isOwnedByFarmer && ['REGISTERED', 'COLLECTED'].includes(batch.status)
 
   return (
     <PageContent>
@@ -531,8 +607,15 @@ export function FarmerBatchDetailPage() {
           <>
             <StatusBadge value={batch.status} />
             <Link className="button button-secondary" to="/farmer/batches"><ArrowLeft size={14} /> Batches</Link>
-            <Button onClick={() => setAction('lab')} variant="secondary"><Beaker size={14} /> Request lab test</Button>
-            <Button onClick={() => setAction('transfer')}><Truck size={14} /> Transfer to Collector</Button>
+            {canSubmitOrTransfer && (
+              <>
+                <Button onClick={() => setAction('lab')} variant="secondary"><Beaker size={14} /> Request lab test</Button>
+                <Button onClick={() => setAction('transfer')}><Truck size={14} /> Transfer to Collector</Button>
+              </>
+            )}
+            {canDirectFactory && (
+              <Button onClick={() => setAction('factory')} variant="secondary"><Truck size={14} /> Send to Factory</Button>
+            )}
           </>
         }
       />
@@ -600,26 +683,10 @@ export function FarmerBatchDetailPage() {
           </Card>
           {historyQuery.error && <ErrorState message={getApiErrorMessage(historyQuery.error)} onRetry={() => void historyQuery.refetch()} />}
         </div>
-        <Card title="Traceability history" subtitle="Custody, testing and production events">
+        <Card title="Traceability graph & stage details" subtitle="Click any stage node to inspect full details and lab reports">
           <div className="card-body">
             {historyQuery.isLoading ? <LoadingState /> : historyQuery.data?.history.length ? (
-              <div className="timeline">
-                {historyQuery.data.history.map((event, index) => (
-                  <div className="timeline-item" key={`${event.event_type}-${event.event_id}-${index}`}>
-                    <span className="timeline-dot"><Clock3 size={11} /></span>
-                    <div className="timeline-copy">
-                      <strong>{eventTitle(event.event_type)}</strong>
-                      <span>
-                        {event.status?.replaceAll('_', ' ')}
-                        {event.from && event.to ? ` · ${event.from} → ${event.to}` : ''}
-                        {event.laboratory ? ` · ${event.laboratory}` : ''}
-                        {event.product_name ? ` · ${event.product_name}` : ''}
-                      </span>
-                      <span>{event.occurred_at ? new Date(event.occurred_at).toLocaleString() : ''}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <TraceabilityGraph batch={batch} history={historyQuery.data.history} />
             ) : <EmptyState title="History not available" message="No workflow events are currently recorded." />}
           </div>
         </Card>
@@ -633,36 +700,65 @@ function KeyValue({ label, value }: { label: string; value: string }) {
   return <div className="key-value-row"><span>{label}</span><strong>{value}</strong></div>
 }
 
-function eventTitle(type?: string) {
-  const titles: Record<string, string> = {
-    BATCH_REGISTERED: 'Batch registered',
-    TRANSFER: 'Custody transfer',
-    LAB_TEST: 'Laboratory test',
-    MANUFACTURING: 'Manufacturing run',
-    PRODUCT: 'Finished product',
-  }
-  return type ? titles[type] ?? type.replaceAll('_', ' ') : 'Traceability event'
-}
-
 export function FarmerTransfersPage() {
+  const [search, setSearch] = useState('')
+  const [sortBy, setSortBy] = useState<'date_desc' | 'date_asc' | 'herb_asc' | 'status_asc' | 'qty_desc'>('date_desc')
   const query = useQuery({ queryKey: ['farmer', 'transfers'], queryFn: collectorApi.history })
+
+  const filteredEvents = useMemo(() => {
+    const raw = query.data?.results ?? []
+    const q = search.trim().toLowerCase()
+    const filtered = q
+      ? raw.filter((e) =>
+        `${e.herb_name} ${e.batch_identifier} ${e.from_party_name} ${e.to_party_name} ${e.transfer_location} ${e.status}`
+          .toLowerCase()
+          .includes(q),
+      )
+      : [...raw]
+    filtered.sort((a, b) => {
+      if (sortBy === 'date_asc') return a.transfer_date.localeCompare(b.transfer_date)
+      if (sortBy === 'herb_asc') return a.herb_name.localeCompare(b.herb_name)
+      if (sortBy === 'status_asc') return a.status.localeCompare(b.status)
+      if (sortBy === 'qty_desc') return Number(b.quantity) - Number(a.quantity)
+      return b.transfer_date.localeCompare(a.transfer_date)
+    })
+    return filtered
+  }, [query.data?.results, search, sortBy])
+
   if (query.isLoading) return <PageContent><LoadingState /></PageContent>
   if (query.error) return <PageContent><DataQueryError error={query.error} retry={() => void query.refetch()} /></PageContent>
-  const events = query.data?.results ?? []
   return (
     <PageContent>
       <PageHeader eyebrow="Custody handovers" title="Batch transfers" description="Review transfer requests and custody history associated with your account." />
-      <Card title="Transfer history" subtitle={`${events.length} records on this page`}>
-        {events.length === 0 ? <EmptyState title="No transfers yet" message="Transfers initiated for your batches will appear here." /> : (
+      <Card
+        title="Transfer history"
+        subtitle={`${filteredEvents.length} records`}
+        actions={
+          <div className="toolbar">
+            <label className="search-control">
+              <Search size={14} />
+              <input aria-label="Search transfers" onChange={(e) => setSearch(e.target.value)} placeholder="Search batch, herb, party, location…" value={search} />
+            </label>
+            <select aria-label="Sort transfers" className="form-control" onChange={(e) => setSortBy(e.target.value as typeof sortBy)} style={{ width: 'auto' }} value={sortBy}>
+              <option value="date_desc">Newest first</option>
+              <option value="date_asc">Oldest first</option>
+              <option value="herb_asc">Herb (A-Z)</option>
+              <option value="status_asc">Status (A-Z)</option>
+              <option value="qty_desc">Highest quantity</option>
+            </select>
+          </div>
+        }
+      >
+        {filteredEvents.length === 0 ? <EmptyState title="No transfers yet" message="Try another search or wait for transfers to be initiated." /> : (
           <div className="table-wrap">
             <table className="data-table">
-              <thead><tr><th>Batch</th><th>Direction</th><th>Counterparty</th><th>Quantity</th><th>Location</th><th>Status</th><th>Date</th></tr></thead>
+              <thead><tr><th>Batch</th><th>From</th><th>To</th><th>Quantity</th><th>Location</th><th>Status</th><th>Date</th></tr></thead>
               <tbody>
-                {events.map((event) => (
+                {filteredEvents.map((event) => (
                   <tr key={event.event_id}>
                     <td><span className="table-primary">{event.herb_name}</span><span className="table-secondary">{event.batch_identifier}</span></td>
-                    <td>{event.from_party_name} → {event.to_party_name}</td>
-                    <td>{event.from_party_name} → {event.to_party_name}</td>
+                    <td>{event.from_party_name}</td>
+                    <td>{event.to_party_name}</td>
                     <td>{formatQuantity(event.quantity)} {event.unit}</td>
                     <td>{event.transfer_location}</td>
                     <td><StatusBadge value={event.status} /></td>

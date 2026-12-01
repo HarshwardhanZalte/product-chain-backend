@@ -7,6 +7,7 @@ from .views import (
     ProductQRView,
     PublicProductAssetView,
     PublicProductVerificationView,
+    PublicProductVerificationHTMLView
 )
 
 urlpatterns = [
@@ -16,4 +17,5 @@ urlpatterns = [
     path('qr/<uuid:product_id>/', ProductQRView.as_view()),
     path('<uuid:product_id>/assets/<str:asset>/', PublicProductAssetView.as_view(), name='product-asset'),
     path('verify/<str:qr_reference>/', PublicProductVerificationView.as_view()),
+    path('verify/<str:qr_reference>/html/', PublicProductVerificationHTMLView.as_view()),
 ]

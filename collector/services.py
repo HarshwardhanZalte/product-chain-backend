@@ -13,16 +13,18 @@ def accept_transfer(event, user, remarks=''):
             HerbBatch.Status.REGISTERED,
             HerbBatch.Status.COLLECTED,
             HerbBatch.Status.APPROVED,
+            HerbBatch.Status.REJECTED,
         ),
         'COLLECTOR': (
             HerbBatch.Status.WITH_COLLECTOR,
             HerbBatch.Status.APPROVED,
+            HerbBatch.Status.REJECTED,
         ),
     }.get(event.from_party.role, ())
-    expected_recipient_role = {
-        'FARMER': 'COLLECTOR',
-        'COLLECTOR': 'FACTORY',
-    }.get(event.from_party.role)
+    expected_recipient_roles = {
+        'FARMER': ('COLLECTOR', 'FACTORY'),
+        'COLLECTOR': ('FACTORY',),
+    }.get(event.from_party.role, ())
     latest_test = (
         batch.laboratory_tests.order_by('-created_at').first()
         if user.role == 'FACTORY'
@@ -32,9 +34,13 @@ def accept_transfer(event, user, remarks=''):
         batch.current_owner_id != event.from_party_id
         or batch.available_quantity != event.quantity
         or event.to_party_id != user.pk
-        or user.role != expected_recipient_role
+        or user.role not in expected_recipient_roles
         or batch.status not in allowed_statuses
-        or (user.role == 'FACTORY' and (not latest_test or latest_test.status != 'APPROVED'))
+        or (
+            user.role == 'FACTORY'
+            and (event.from_party.role == 'FARMER' or batch.status != HerbBatch.Status.REJECTED)
+            and (not latest_test or latest_test.status != 'APPROVED')
+        )
     ):
         event.status = TransferEvent.Status.CANCELLED
         event.save(update_fields=['status', 'updated_at'])
@@ -44,10 +50,11 @@ def accept_transfer(event, user, remarks=''):
     event.remarks = remarks
     event.save(update_fields=['status', 'remarks', 'updated_at'])
     batch.current_owner = user
-    batch.status = (
-        HerbBatch.Status.WITH_COLLECTOR
-        if user.role == 'COLLECTOR'
-        else HerbBatch.Status.SENT_TO_FACTORY
-    )
+    if batch.status != HerbBatch.Status.REJECTED:
+        batch.status = (
+            HerbBatch.Status.WITH_COLLECTOR
+            if user.role == 'COLLECTOR'
+            else HerbBatch.Status.SENT_TO_FACTORY
+        )
     batch.save(update_fields=['current_owner', 'status', 'updated_at'])
     return True

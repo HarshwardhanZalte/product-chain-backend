@@ -15,7 +15,7 @@ from factory.models import FactoryProfile, ManufacturingRecord
 from farmer.models import HerbBatch
 from lab.models import LabTest
 from product.models import Product
-from users.models import ActivityLog, User
+from users.models import ActivityLog, ProfileEditRequest, User
 
 
 staff_required = user_passes_test(
@@ -107,6 +107,7 @@ def dashboard(request):
     email_verification_pending = User.objects.filter(is_email_verified=False).count()
     total_batches = HerbBatch.objects.count()
     pending_lab_tests = LabTest.objects.filter(status='PENDING').count()
+    pending_profile_edits = ProfileEditRequest.objects.filter(status='PENDING').count()
 
     context = {
         'dashboard_stats': [
@@ -120,6 +121,12 @@ def dashboard(request):
                 'label': 'Pending profile reviews',
                 'value': pending_role_reviews,
                 'url': f"{reverse('admin_users')}?status=PENDING",
+                'tone': 'amber',
+            },
+            {
+                'label': 'PROFILE_EDIT requests',
+                'value': pending_profile_edits,
+                'url': f"{reverse('admin_profile_edits')}?status=PENDING",
                 'tone': 'amber',
             },
             {
@@ -318,6 +325,8 @@ def user_detail(request, user_id):
             'detail_user': detail_user,
             'profile': profile,
             'profile_fields': profile_fields,
+            'pending_profile_edits': detail_user.profile_edit_requests.filter(status='PENDING'),
+            'recent_logs': detail_user.activity_logs.all()[:15],
         },
     )
 
@@ -342,20 +351,116 @@ def batches(request):
 
 @staff_required
 def batch_detail(request, batch_id):
-    batch = get_object_or_404(HerbBatch, batch_id=batch_id)
+    batch = get_object_or_404(
+        HerbBatch.objects.select_related('farmer__user', 'current_owner'),
+        batch_id=batch_id,
+    )
     return render(request, 'admin_panel/batch_detail.html', {
         'batch': batch,
-        'transfers': TransferEvent.objects.filter(batch=batch),
-        'tests': LabTest.objects.filter(batch=batch),
+        'evidence_list': batch.field_evidence.all(),
+        'transfers': TransferEvent.objects.filter(batch=batch).select_related('from_party', 'to_party'),
+        'tests': LabTest.objects.filter(batch=batch).select_related('laboratory', 'submitted_by', 'reviewed_by').prefetch_related('measurements'),
+        'manufacturing_links': batch.manufacturing_links.select_related('manufacturing_record__factory'),
+        'product_links': batch.product_links.select_related('product__manufacturer'),
     })
 
 
 @staff_required
 def lab_tests(request):
-    queryset = LabTest.objects.select_related('batch', 'laboratory')
+    queryset = LabTest.objects.select_related('batch', 'laboratory', 'submitted_by', 'reviewed_by')
+    search = request.GET.get('q', '').strip()
+    status_value = request.GET.get('status', '').strip()
+    if search:
+        queryset = queryset.filter(
+            Q(batch__batch_id__icontains=search)
+            | Q(batch__herb_name__icontains=search)
+            | Q(laboratory__laboratory_name__icontains=search)
+            | Q(test_type__icontains=search)
+        )
+    if status_value:
+        queryset = queryset.filter(status=status_value)
     return render(request, 'admin_panel/lab_tests.html', {
         'page_obj': paginate(request, queryset),
+        'statuses': LabTest.Status.choices,
     })
+
+
+@staff_required
+def lab_test_detail(request, test_id):
+    test = get_object_or_404(
+        LabTest.objects.select_related('batch', 'laboratory', 'submitted_by', 'reviewed_by').prefetch_related('measurements'),
+        test_id=test_id,
+    )
+    return render(request, 'admin_panel/lab_test_detail.html', {'test': test})
+
+
+@staff_required
+def profile_edits(request):
+    status_value = request.GET.get('status', 'PENDING').strip().upper()
+    queryset = ProfileEditRequest.objects.select_related('user', 'reviewed_by')
+    if status_value in {'PENDING', 'APPROVED', 'REJECTED'}:
+        queryset = queryset.filter(status=status_value)
+    return render(request, 'admin_panel/profile_edits.html', {
+        'page_obj': paginate(request, queryset),
+        'status_filter': status_value,
+    })
+
+
+@staff_required
+@require_POST
+def profile_edit_action(request, request_id):
+    edit_req = get_object_or_404(ProfileEditRequest.objects.select_related('user'), request_id=request_id)
+    action = request.POST.get('action', '')
+    note = request.POST.get('note', '').strip()[:2000]
+    if edit_req.status != ProfileEditRequest.Status.PENDING:
+        messages.error(request, 'This PROFILE_EDIT request has already been reviewed.')
+        return redirect('admin_profile_edits')
+
+    profile = _get_profile(edit_req.user)
+    if action == 'approve':
+        if profile is None:
+            messages.error(request, 'Target role profile was not found.')
+            return redirect('admin_profile_edits')
+        with transaction.atomic():
+            for field_name, value in edit_req.proposed_data.items():
+                if hasattr(profile, field_name):
+                    field_obj = profile._meta.get_field(field_name)
+                    if value == '' and getattr(field_obj, 'null', False):
+                        setattr(profile, field_name, None)
+                    else:
+                        setattr(profile, field_name, value)
+            profile.save()
+            edit_req.status = ProfileEditRequest.Status.APPROVED
+            edit_req.reviewed_by = request.user
+            edit_req.review_note = note
+            edit_req.save(update_fields=['status', 'reviewed_by', 'review_note', 'updated_at'])
+            ActivityLog.objects.create(
+                user=request.user,
+                action='PROFILE_EDIT_APPROVED',
+                entity_type='ProfileEditRequest',
+                entity_id=str(edit_req.request_id),
+                description=f'Approved PROFILE_EDIT for {edit_req.user.email}. {note}'.strip(),
+                ip_address=request.META.get('REMOTE_ADDR'),
+            )
+        messages.success(request, f'PROFILE_EDIT for {edit_req.user.email} approved and applied.')
+    elif action == 'reject':
+        with transaction.atomic():
+            edit_req.status = ProfileEditRequest.Status.REJECTED
+            edit_req.reviewed_by = request.user
+            edit_req.review_note = note
+            edit_req.save(update_fields=['status', 'reviewed_by', 'review_note', 'updated_at'])
+            ActivityLog.objects.create(
+                user=request.user,
+                action='PROFILE_EDIT_REJECTED',
+                entity_type='ProfileEditRequest',
+                entity_id=str(edit_req.request_id),
+                description=f'Rejected PROFILE_EDIT for {edit_req.user.email}. {note}'.strip(),
+                ip_address=request.META.get('REMOTE_ADDR'),
+            )
+        messages.success(request, f'PROFILE_EDIT for {edit_req.user.email} rejected.')
+    else:
+        messages.error(request, 'Invalid action.')
+    return redirect('admin_profile_edits')
 
 
 @staff_required
@@ -376,7 +481,13 @@ def products(request):
 
 @staff_required
 def product_detail(request, product_id):
-    product = get_object_or_404(Product, product_id=product_id)
+    product = get_object_or_404(
+        Product.objects.select_related('manufacturer', 'manufacturing_record').prefetch_related(
+            'input_batches__herb_batch__farmer',
+            'input_batches__herb_batch__laboratory_tests__laboratory',
+        ),
+        product_id=product_id,
+    )
     return render(request, 'admin_panel/product_detail.html', {'product': product})
 
 

@@ -15,7 +15,8 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import path, include, re_path
+from django.views.generic import TemplateView
 
 from drf_spectacular.views import (
     SpectacularAPIView,
@@ -24,6 +25,7 @@ from drf_spectacular.views import (
 )
 from users.file_views import LabCertificateView
 from organization.views import BusinessParticipantListView
+from product.views import PublicProductVerificationHTMLView
 
 def health_check(request):
     from django.http import JsonResponse
@@ -73,7 +75,20 @@ urlpatterns = [
         ),
         name='redoc'
     ),
-    
-    #health
+
+    # health
     path('health/', health_check, name='health_check'),
+
+    # Bug #13: QR code links to this HTML product verification page
+    path(
+        'products/verify/<str:qr_reference>/',
+        PublicProductVerificationHTMLView.as_view(),
+        name='product-verify-html',
+    ),
+
+    # Bug #1: SPA catch-all — serve React index.html for all other frontend routes.
+    # This must be LAST so it doesn't swallow API or admin routes.
+    re_path(r'^(?!api/|admin/|panel/|static/|upload/|health/).*$',
+            TemplateView.as_view(template_name='index.html'),
+            name='spa-index'),
 ]

@@ -1,6 +1,6 @@
 import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import { AlertCircle, CheckCircle2, Info, LoaderCircle } from 'lucide-react'
-import { X } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Info, LoaderCircle, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
 
 export function Button({
   children,
@@ -99,22 +99,36 @@ export function StatCard({
   value,
   icon,
   caption,
+  to,
 }: {
   label: string
   value: string | number
   icon: ReactNode
   caption?: string
+  to?: string
 }) {
-  return (
-    <article className="stat-card">
+  const content = (
+    <>
       <div className="stat-top">
         <span>{label}</span>
         <span className="stat-icon">{icon}</span>
       </div>
       <div className="stat-value">{value}</div>
       {caption && <div className="stat-caption">{caption}</div>}
-    </article>
+    </>
   )
+  if (to) {
+    return (
+      <Link
+        className="stat-card"
+        style={{ textDecoration: 'none', color: 'inherit', cursor: 'pointer', display: 'block' }}
+        to={to}
+      >
+        {content}
+      </Link>
+    )
+  }
+  return <article className="stat-card">{content}</article>
 }
 
 export function LoadingState({ label = 'Loading live data…' }: { label?: string }) {

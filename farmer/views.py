@@ -176,6 +176,15 @@ class BatchHistoryView(APIView):
             'event_type': 'BATCH_REGISTERED',
             'event_id': batch.batch_id,
             'status': batch.status,
+            'herb_name': batch.herb_name,
+            'botanical_name': batch.botanical_name,
+            'quantity': str(batch.quantity),
+            'available_quantity': str(batch.available_quantity),
+            'unit': batch.unit,
+            'farmer_name': batch.farmer.farmer_name,
+            'origin': ', '.join(filter(None, [batch.village, batch.district, batch.state])),
+            'collection_date': str(batch.collection_date),
+            'gacp_attested': batch.gacp_attested,
             'occurred_at': batch.created_at.isoformat(),
         }]
         history.extend({
@@ -183,9 +192,14 @@ class BatchHistoryView(APIView):
             'event_id': str(event.event_id),
             'status': event.status,
             'from': event.from_party.name,
+            'from_role': event.from_party.role,
             'to': event.to_party.name,
+            'to_role': event.to_party.role,
             'quantity': str(event.quantity),
             'unit': batch.unit,
+            'transfer_location': event.transfer_location,
+            'transfer_date': str(event.transfer_date),
+            'remarks': event.remarks,
             'occurred_at': event.created_at.isoformat(),
         } for event in TransferEvent.objects.filter(batch=batch).select_related('from_party', 'to_party'))
         history.extend({
@@ -193,21 +207,50 @@ class BatchHistoryView(APIView):
             'event_id': str(test.test_id),
             'status': test.status,
             'laboratory': test.laboratory.laboratory_name,
+            'test_type': test.test_type,
+            'test_date': str(test.test_date),
+            'test_result': test.test_result,
+            'result_summary': test.result_summary,
+            'remarks': test.remarks,
+            'certificate_available': bool(test.certificate_file),
+            'measurements': [
+                {
+                    'analyte': m.analyte,
+                    'method': m.method,
+                    'result_value': m.result_value,
+                    'unit': m.unit,
+                    'threshold': m.threshold,
+                    'verdict': m.verdict,
+                }
+                for m in test.measurements.all()
+            ],
             'occurred_at': test.created_at.isoformat(),
-        } for test in LabTest.objects.filter(batch=batch).select_related('laboratory'))
+        } for test in LabTest.objects.filter(batch=batch).select_related('laboratory').prefetch_related('measurements'))
         history.extend({
             'event_type': 'MANUFACTURING',
             'event_id': str(link.manufacturing_record.manufacturing_id),
             'status': link.manufacturing_record.status,
+            'product_name': link.manufacturing_record.product_name,
+            'process_date': str(link.manufacturing_record.process_date),
+            'process_description': link.manufacturing_record.process_description,
+            'output_quantity': str(link.manufacturing_record.output_quantity),
+            'facility_line': link.manufacturing_record.facility_line,
+            'factory_name': link.manufacturing_record.factory.factory_name,
             'quantity_used': str(link.quantity_used),
             'unit': link.unit,
             'occurred_at': link.created_at.isoformat(),
-        } for link in ManufacturingBatch.objects.filter(herb_batch=batch).select_related('manufacturing_record'))
+        } for link in ManufacturingBatch.objects.filter(herb_batch=batch).select_related('manufacturing_record__factory'))
         history.extend({
             'event_type': 'PRODUCT',
             'event_id': str(link.product.product_id),
             'status': link.product.status,
             'product_name': link.product.product_name,
+            'product_type': link.product.product_type,
+            'batch_number': link.product.batch_number,
+            'manufacture_date': str(link.product.manufacture_date),
+            'total_quantity': str(link.product.total_quantity),
+            'unit': link.product.unit,
+            'qr_reference': link.product.qr_reference,
             'occurred_at': link.created_at.isoformat(),
         } for link in ProductBatch.objects.filter(herb_batch=batch).select_related('product'))
         history.sort(key=lambda event: event['occurred_at'])

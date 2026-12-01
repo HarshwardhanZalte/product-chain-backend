@@ -85,8 +85,9 @@
       <nav class="admin-nav">
         <a class="nav-link {% if request.resolver_match.url_name == 'admin_dashboard' %}active{% endif %}" href="{% url 'admin_dashboard' %}">Overview</a>
         <a class="nav-link {% if request.resolver_match.url_name == 'admin_users' or request.resolver_match.url_name == 'admin_user_detail' %}active{% endif %}" href="{% url 'admin_users' %}">User verification</a>
+        <a class="nav-link {% if request.resolver_match.url_name == 'admin_profile_edits' %}active{% endif %}" href="{% url 'admin_profile_edits' %}">PROFILE_EDIT queue</a>
         <a class="nav-link {% if request.resolver_match.url_name == 'admin_batches' or request.resolver_match.url_name == 'admin_batch_detail' %}active{% endif %}" href="{% url 'admin_batches' %}">Herb batches</a>
-        <a class="nav-link {% if request.resolver_match.url_name == 'admin_lab_tests' %}active{% endif %}" href="{% url 'admin_lab_tests' %}">Laboratory tests</a>
+        <a class="nav-link {% if request.resolver_match.url_name == 'admin_lab_tests' or request.resolver_match.url_name == 'admin_lab_test_detail' %}active{% endif %}" href="{% url 'admin_lab_tests' %}">Laboratory tests</a>
         <a class="nav-link {% if request.resolver_match.url_name == 'admin_factories' %}active{% endif %}" href="{% url 'admin_factories' %}">Factories</a>
         <a class="nav-link {% if request.resolver_match.url_name == 'admin_products' or request.resolver_match.url_name == 'admin_product_detail' %}active{% endif %}" href="{% url 'admin_products' %}">Products</a>
         <a class="nav-link {% if request.resolver_match.url_name == 'admin_activity' %}active{% endif %}" href="{% url 'admin_activity' %}">Activity log</a>

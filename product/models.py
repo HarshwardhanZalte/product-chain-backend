@@ -46,6 +46,7 @@ class Product(models.Model):
         validators=[validate_image_upload],
     )
     qr_code_image = models.ImageField(upload_to='qr_codes/', blank=True, null=True)
+    verification_url = models.URLField(max_length=500, blank=True)
     qr_reference = models.CharField(
         max_length=64,
         unique=True,

@@ -89,6 +89,7 @@ class SubmitForTestingView(APIView):
             HerbBatch.Status.COLLECTED,
             HerbBatch.Status.WITH_COLLECTOR,
             HerbBatch.Status.APPROVED,
+            HerbBatch.Status.REJECTED,
         ):
             return Response({'detail': 'This batch is not eligible for laboratory testing.'}, status=400)
         laboratory = LabProfile.objects.filter(lab_id=data['laboratory_id']).first()

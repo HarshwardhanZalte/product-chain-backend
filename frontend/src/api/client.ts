@@ -45,7 +45,8 @@ export function clearTokens(): void {
 export const api = axios.create({
   baseURL: API_BASE_URL,
   headers: { Accept: 'application/json' },
-  timeout: 30000,
+  // Bug #2 fix: increase timeout so slow registration calls don't appear to fail
+  timeout: 60000,
 })
 
 api.interceptors.request.use((config) => {

@@ -76,6 +76,7 @@ export interface HerbBatch {
   created_at: string
   farmer: number
   current_owner: number
+  current_owner_role?: Role
 }
 
 export interface FieldEvidence {
@@ -199,6 +200,7 @@ export interface Product {
   total_quantity: string
   unit: string
   qr_reference: string
+  verification_url?: string
   status: string
   product_image: string | null
   qr_code_image: string | null
@@ -215,23 +217,40 @@ export interface ProductVerification {
     product_id: string
     product_name: string
     product_type: string
+    description?: string
     manufacture_date: string
+    expiry_date?: string | null
+    total_quantity?: string
+    unit?: string
     status: string
     manufacturer_name: string
+    manufacturer_registration?: string
+    manufacturer_address?: string
     batch_number: string
+    qr_reference?: string
     product_image_url: string | null
     qr_code_url: string | null
   }
   manufacturing: {
+    manufacturing_id?: string
     process_date: string
     process_description: string
     output_quantity: string
     unit: string
+    facility_line?: string
+    standard_operating_procedure?: string
+    solvent_method?: string
   }
   input_herb_batches: Array<{
     batch_id: string
     herb_name: string
     botanical_name: string
+    plant_part?: string
+    cultivar?: string
+    quality_grade?: string
+    source_type?: string
+    gacp_attested?: boolean
+    farmer_name?: string
     quantity_used: string
     unit: string
     origin: {
@@ -239,16 +258,46 @@ export interface ProductVerification {
       district: string
       state: string
       collection_date: string
+      collection_time?: string
     }
+    field_evidence?: Array<{
+      evidence_id: string
+      kind: string
+      file_url: string | null
+      label: string
+      created_at: string
+    }>
     laboratory_test_status: string | null
     certificate_available: boolean
     laboratory_name: string | null
+    test_type?: string | null
+    test_date?: string | null
+    test_result?: string | null
+    result_summary?: string | null
     lab_measurements: LabMeasurement[]
+    lab_reports?: Array<{
+      test_id: string
+      laboratory_name: string
+      test_type: string
+      test_date: string
+      status: string
+      test_result: string
+      result_summary: string
+      remarks: string
+      certificate_available: boolean
+      measurements: LabMeasurement[]
+    }>
     transfer_history: Array<{
       event_id: string
       status: string
+      from_name?: string
+      from_role?: string
+      to_name?: string
+      to_role?: string
+      quantity?: string
       transfer_date: string
       transfer_location: string
+      remarks?: string
     }>
   }>
 }

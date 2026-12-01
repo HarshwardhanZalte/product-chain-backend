@@ -58,6 +58,7 @@ class AvailableBatchesView(generics.ListAPIView):
             status__in=(
                 HerbBatch.Status.WITH_COLLECTOR,
                 HerbBatch.Status.APPROVED,
+                HerbBatch.Status.REJECTED,
             ),
             available_quantity__gt=0,
         )
@@ -77,11 +78,12 @@ class InitiateTransferView(APIView):
         ).first()
         if not batch or batch.current_owner_id != request.user.id:
             return Response({'detail': 'You do not own this batch.'}, status=403)
-        recipient_role = {
-            'FARMER': 'COLLECTOR',
-            'COLLECTOR': 'FACTORY',
-        }.get(request.user.role)
-        if not recipient_role or data['to_party'].role != recipient_role:
+        allowed_recipient_roles = {
+            'FARMER': ('COLLECTOR', 'FACTORY'),
+            'COLLECTOR': ('FACTORY',),
+        }.get(request.user.role, ())
+        recipient_role = data['to_party'].role
+        if not allowed_recipient_roles or recipient_role not in allowed_recipient_roles:
             return Response({'detail': 'Transfer target role is not allowed.'}, status=400)
         if data['to_party'].pk == request.user.pk:
             return Response({'detail': 'A user cannot transfer a batch to themselves.'}, status=400)
@@ -97,15 +99,19 @@ class InitiateTransferView(APIView):
                 HerbBatch.Status.REGISTERED,
                 HerbBatch.Status.COLLECTED,
                 HerbBatch.Status.APPROVED,
+                HerbBatch.Status.REJECTED,
             ),
             'COLLECTOR': (
                 HerbBatch.Status.WITH_COLLECTOR,
                 HerbBatch.Status.APPROVED,
+                HerbBatch.Status.REJECTED,
             ),
         }.get(request.user.role, ())
         if batch.status not in allowed_statuses:
             return Response({'detail': 'This batch cannot be transferred.'}, status=400)
-        if recipient_role == 'FACTORY':
+        if recipient_role == 'FACTORY' and (
+            request.user.role == 'FARMER' or batch.status != HerbBatch.Status.REJECTED
+        ):
             latest_test = batch.laboratory_tests.order_by('-created_at').first()
             if not latest_test or latest_test.status != 'APPROVED':
                 return Response(

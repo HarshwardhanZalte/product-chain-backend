@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Product Verification – {{ product.product_name }}</title>
+  <style>
+    :root {
+      --forest: #1b4332;
+      --sage: #52b788;
+      --sage-soft: #e7f4ec;
+      --paper: #ffffff;
+      --canvas: #f8f9fa;
+      --border: #e2e8f0;
+      --ink: #1e293b;
+      --muted: #64748b;
+      --red: #b42318;
+      --amber: #b7791f;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: var(--canvas); color: var(--ink); line-height: 1.55; }
+    a { color: var(--forest); }
+
+    header {
+      background: var(--paper);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--forest); font-size: 15px; text-decoration: none; }
+    .brand-leaf { background: var(--sage-soft); color: var(--forest); border-radius: 8px; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; font-size: 18px; }
+
+    main { max-width: 920px; margin: 0 auto; padding: 32px 16px 60px; }
+
+    .hero {
+      display: flex;
+      gap: 20px;
+      align-items: flex-start;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+    }
+    .hero img { width: 120px; height: 120px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border); }
+    .hero-info { flex: 1; }
+    .hero-info h1 { font-size: 22px; color: var(--forest); margin-bottom: 4px; }
+    .hero-info .sub { color: var(--muted); font-size: 14px; margin-bottom: 10px; }
+    .hero-info .mfr { font-size: 13px; color: var(--muted); }
+    .hero-desc { margin-top: 10px; font-size: 13.5px; color: var(--ink); }
+
+    .status-badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 20px;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: .3px;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    .badge-verified, .badge-pass, .badge-approved, .badge-accepted, .badge-completed, .badge-active { background: #d1fae5; color: #065f46; }
+    .badge-incomplete, .badge-pending, .badge-under_testing, .badge-initiated { background: #fef3c7; color: #92400e; }
+    .badge-rejected, .badge-fail, .badge-cancelled { background: #fee2e2; color: #991b1b; }
+    .badge-inconclusive { background: #e2e8f0; color: #475569; }
+
+    .card {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      margin-bottom: 20px;
+      overflow: hidden;
+    }
+    .card-header {
+      padding: 16px 20px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .card-header h2 { font-size: 15px; color: var(--forest); margin-bottom: 2px; }
+    .card-header p { font-size: 13px; color: var(--muted); }
+    .card-body { padding: 16px 20px; }
+
+    .kv-list { display: grid; gap: 8px; }
+    .kv-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px; border-bottom: 1px solid #f1f5f9; padding-bottom: 6px; }
+    .kv-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .kv-row span { color: var(--muted); }
+    .kv-row strong { text-align: right; }
+
+    .section-subtitle { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .45px; margin: 16px 0 8px; }
+
+    /* Traceability Graph */
+    .graph-track {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 0;
+    }
+    .graph-node {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 155px;
+      max-width: 200px;
+      padding: 12px;
+      border-radius: 10px;
+      border: 2px solid var(--sage);
+      background: #fff;
+      cursor: pointer;
+      text-align: left;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .graph-node:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(27,67,50,.08); }
+    .graph-node.node-rejected { border-color: var(--red); }
+    .graph-node.node-pending { border-color: var(--amber); }
+    .graph-node strong { font-size: 13px; color: var(--forest); }
+    .graph-node span { font-size: 11.5px; color: var(--muted); }
+    .graph-arrow { color: var(--muted); font-size: 18px; font-weight: 700; }
+
+    /* Evidence grid */
+    .evidence-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+      gap: 12px;
+      margin-top: 8px;
+    }
+    .evidence-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px;
+      background: #fafbfa;
+      text-decoration: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .evidence-item img {
+      width: 100%;
+      height: 110px;
+      object-fit: cover;
+      border-radius: 6px;
+    }
+    .evidence-item span { font-size: 12px; font-weight: 600; color: var(--forest); word-break: break-word; }
+
+    .lab-report-box {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 12px;
+      background: #fcfdfd;
+    }
+    .lab-report-box:last-child { margin-bottom: 0; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+    th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { font-weight: 600; color: var(--muted); background: var(--canvas); }
+
+    .transfer-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 13px; padding: 8px 0; border-bottom: 1px solid #f1f5f9; }
+    .transfer-row:last-child { border-bottom: none; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, .45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      background: #fff;
+      border-radius: 14px;
+      max-width: 560px;
+      width: 100%;
+      max-height: 85vh;
+      overflow-y: auto;
+      padding: 20px;
+      box-shadow: 0 20px 40px rgba(0,0,0,.2);
+    }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+    .modal-head h3 { font-size: 16px; color: var(--forest); }
+    .modal-close { border: none; background: #f1f5f9; border-radius: 8px; padding: 6px 10px; cursor: pointer; font-weight: 700; }
+
+    .disclaimer { font-size: 12px; color: var(--muted); text-align: center; margin-top: 32px; }
+
+    @media (max-width: 540px) {
+      .hero { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">
+      <span class="brand-leaf">🌿</span>
+      Product Chain · Botanical Traceability
+    </a>
+    <span style="font-size:12px;color:var(--muted);">QR Ref: {{ product.qr_reference }}</span>
+  </header>
+
+  <main>
+    <div class="hero">
+      {% if product_image_url %}
+        <img src="{{ product_image_url }}" alt="{{ product.product_name }}" />
+      {% endif %}
+      <div class="hero-info">
+        {% if verification_status == 'VERIFIED' %}
+          <span class="status-badge badge-verified">✓ Verified</span>
+        {% elif verification_status == 'REJECTED' %}
+          <span class="status-badge badge-rejected">✗ Rejected</span>
+        {% else %}
+          <span class="status-badge badge-incomplete">⚠ Incomplete</span>
+        {% endif %}
+        <h1>{{ product.product_name }}</h1>
+        <p class="sub">{{ product.product_type }} · Batch {{ product.batch_number }} · {{ product.total_quantity }} {{ product.unit }}</p>
+        <p class="mfr">Manufactured by <strong>{{ product.manufacturer.factory_name }}</strong> ({{ product.manufacturer.registration_number }})</p>
+        <p class="mfr" style="margin-top:4px">
+          Manufacture date: {{ product.manufacture_date }}
+          {% if product.expiry_date %} · Expiry date: {{ product.expiry_date }}{% endif %}
+          · Status: {{ product.status }}
+        </p>
+        {% if product.description %}
+          <p class="hero-desc">{{ product.description }}</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Manufacturing summary -->
+    <div class="card">
+      <div class="card-header">
+        <h2>Manufacturing record</h2>
+        <p>Production details recorded on the platform ({{ product.manufacturing_record.manufacturing_id }})</p>
+      </div>
+      <div class="card-body kv-list">
+        <div class="kv-row"><span>Manufacturer address</span><strong>{{ product.manufacturer.address|default:"—" }}</strong></div>
+        <div class="kv-row"><span>Process date</span><strong>{{ product.manufacturing_record.process_date }}</strong></div>
+        <div class="kv-row"><span>Process description</span><strong>{{ product.manufacturing_record.process_description|default:"—" }}</strong></div>
+        {% if product.manufacturing_record.facility_line %}<div class="kv-row"><span>Facility line</span><strong>{{ product.manufacturing_record.facility_line }}</strong></div>{% endif %}
+        {% if product.manufacturing_record.standard_operating_procedure %}<div class="kv-row"><span>SOP reference</span><strong>{{ product.manufacturing_record.standard_operating_procedure }}</strong></div>{% endif %}
+        {% if product.manufacturing_record.solvent_method %}<div class="kv-row"><span>Solvent / method</span><strong>{{ product.manufacturing_record.solvent_method }}</strong></div>{% endif %}
+        <div class="kv-row"><span>Output quantity</span><strong>{{ product.manufacturing_record.output_quantity }} {{ product.manufacturing_record.unit }}</strong></div>
+      </div>
+    </div>
+
+    <!-- Input batches -->
+    <h2 style="font-size:17px;color:var(--forest);margin-bottom:14px;">🌱 Source Herb Batches, Traceability Graph, Lab Reports &amp; Farmer Evidence</h2>
+
+    {% for batch in input_batches %}
+    <div class="card">
+      <div class="card-header">
+        <div style="font-size:15px;font-weight:700;color:var(--forest);">{{ batch.herb_name }} · {{ batch.batch_id }}</div>
+        <div style="font-size:13px;color:var(--muted);">{{ batch.botanical_name }} · Farmer: {{ batch.farmer_name }}</div>
+      </div>
+      <div class="card-body">
+        <div class="kv-list" style="margin-bottom:14px">
+          <div class="kv-row"><span>Input amount</span><strong>{{ batch.quantity_used }} {{ batch.unit }}</strong></div>
+          <div class="kv-row"><span>Harvest origin</span><strong>{{ batch.village }}{% if batch.district %}, {{ batch.district }}{% endif %}{% if batch.state %}, {{ batch.state }}{% endif %}</strong></div>
+          <div class="kv-row"><span>Harvest date</span><strong>{{ batch.collection_date|default:"—" }}</strong></div>
+          <div class="kv-row"><span>Plant part / grade</span><strong>{{ batch.plant_part|default:"—" }} / {{ batch.quality_grade|default:"—" }}</strong></div>
+          <div class="kv-row"><span>Source type &amp; GACP</span><strong>{{ batch.source_type }} · GACP: {{ batch.gacp_attested|yesno:"Yes,No" }}</strong></div>
+        </div>
+
+        <!-- Interactive Traceability Graph -->
+        <div class="section-subtitle">Interactive Traceability Graph (click any stage for details)</div>
+        <div class="graph-track">
+          <button type="button" class="graph-node" onclick='openStageModal({
+            title: "1. Harvest Registered",
+            status: "VERIFIED",
+            rows: [
+              ["Batch ID", "{{ batch.batch_id|escapejs }}"],
+              ["Herb", "{{ batch.herb_name|escapejs }} ({{ batch.botanical_name|escapejs }})"],
+              ["Farmer", "{{ batch.farmer_name|escapejs }}"],
+              ["Origin", "{{ batch.village|escapejs }}, {{ batch.district|escapejs }}, {{ batch.state|escapejs }}"],
+              ["Harvest Date", "{{ batch.collection_date|escapejs }}"],
+              ["GACP Attested", "{{ batch.gacp_attested|yesno:"Yes,No" }}"]
+            ]
+          })'>
+            <span class="status-badge badge-verified" style="margin-bottom:0">Harvest</span>
+            <strong>{{ batch.farmer_name }}</strong>
+            <span>{{ batch.village }}, {{ batch.state }}</span>
+          </button>
+
+          {% for t in batch.transfers %}
+          <span class="graph-arrow">→</span>
+          <button type="button" class="graph-node {% if t.status == 'REJECTED' or t.status == 'CANCELLED' %}node-rejected{% elif t.status == 'INITIATED' %}node-pending{% endif %}" onclick='openStageModal({
+            title: "Custody Transfer",
+            status: "{{ t.status|escapejs }}",
+            rows: [
+              ["From", "{{ t.from_name|escapejs }} ({{ t.from_role|escapejs }})"],
+              ["To", "{{ t.to_name|escapejs }} ({{ t.to_role|escapejs }})"],
+              ["Quantity", "{{ t.quantity|escapejs }} {{ batch.unit|escapejs }}"],
+              ["Location", "{{ t.transfer_location|default:"—"|escapejs }}"],
+              ["Date", "{{ t.transfer_date|escapejs }}"],
+              ["Remarks", "{{ t.remarks|default:"—"|escapejs }}"]
+            ]
+          })'>
+            <span class="status-badge badge-{{ t.status|lower }}" style="margin-bottom:0">{{ t.status }}</span>
+            <strong>{{ t.from_role }} → {{ t.to_role }}</strong>
+            <span>{{ t.to_name }}</span>
+          </button>
+          {% endfor %}
+
+          {% for r in batch.lab_reports %}
+          <span class="graph-arrow">→</span>
+          <button type="button" class="graph-node {% if r.status == 'REJECTED' %}node-rejected{% elif r.status != 'APPROVED' %}node-pending{% endif %}" onclick='openStageModal({
+            title: "Laboratory Test Report",
+            status: "{{ r.status|escapejs }}",
+            rows: [
+              ["Laboratory", "{{ r.lab_name|escapejs }}"],
+              ["Test Type", "{{ r.test_type|escapejs }}"],
+              ["Test Date", "{{ r.test_date|escapejs }}"],
+              ["Result Summary", "{{ r.result_summary|default:"—"|escapejs }}"],
+              ["Observed Result", "{{ r.test_result|default:"—"|escapejs }}"],
+              ["Remarks", "{{ r.remarks|default:"—"|escapejs }}"]
+            ]
+          })'>
+            <span class="status-badge badge-{{ r.status|lower }}" style="margin-bottom:0">Lab: {{ r.status }}</span>
+            <strong>{{ r.lab_name }}</strong>
+            <span>{{ r.test_type }}</span>
+          </button>
+          {% endfor %}
+
+          <span class="graph-arrow">→</span>
+          <button type="button" class="graph-node" onclick='openStageModal({
+            title: "Manufacturing & Final Product",
+            status: "{{ product.status|escapejs }}",
+            rows: [
+              ["Factory", "{{ product.manufacturer.factory_name|escapejs }}"],
+              ["Manufacturing Run", "{{ product.manufacturing_record.manufacturing_id|escapejs }}"],
+              ["Process Date", "{{ product.manufacturing_record.process_date|escapejs }}"],
+              ["Product", "{{ product.product_name|escapejs }} ({{ product.batch_number|escapejs }})"],
+              ["Manufacture Date", "{{ product.manufacture_date|escapejs }}"]
+            ]
+          })'>
+            <span class="status-badge badge-{{ product.status|lower }}" style="margin-bottom:0">Product</span>
+            <strong>{{ product.manufacturer.factory_name }}</strong>
+            <span>{{ product.product_name }}</span>
+          </button>
+        </div>
+
+        <!-- Lab Reports -->
+        <div class="section-subtitle">Laboratory Reports ({{ batch.lab_reports|length }})</div>
+        {% for report in batch.lab_reports %}
+        <div class="lab-report-box">
+          <div class="kv-list">
+            <div class="kv-row"><span>Laboratory</span><strong>{{ report.lab_name }}</strong></div>
+            <div class="kv-row"><span>Test type &amp; date</span><strong>{{ report.test_type }} · {{ report.test_date }}</strong></div>
+            <div class="kv-row"><span>Status</span><strong><span class="status-badge badge-{{ report.status|lower }}" style="margin:0">{{ report.status }}</span></strong></div>
+            {% if report.result_summary %}<div class="kv-row"><span>Result summary</span><strong>{{ report.result_summary }}</strong></div>{% endif %}
+            {% if report.test_result %}<div class="kv-row"><span>Observed result</span><strong>{{ report.test_result }}</strong></div>{% endif %}
+            <div class="kv-row"><span>Certificate</span><strong>{% if report.certificate_available %}Available (authorized users){% else %}Not uploaded{% endif %}</strong></div>
+          </div>
+          {% if report.measurements %}
+          <div style="overflow-x:auto">
+            <table>
+              <thead><tr><th>Analyte</th><th>Method</th><th>Result</th><th>Threshold</th><th>Verdict</th></tr></thead>
+              <tbody>
+                {% for m in report.measurements %}
+                <tr>
+                  <td>{{ m.analyte }}</td>
+                  <td>{{ m.method|default:"—" }}</td>
+                  <td>{{ m.result_value }} {{ m.unit }}</td>
+                  <td>{{ m.threshold|default:"—" }}</td>
+                  <td><span class="status-badge badge-{{ m.verdict|lower }}" style="margin:0">{{ m.verdict }}</span></td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% endif %}
+        </div>
+        {% empty %}
+        <p style="font-size:13px;color:var(--muted);">No laboratory reports recorded for this batch.</p>
+        {% endfor %}
+
+        <!-- Farmer Field Evidence -->
+        <div class="section-subtitle">Farmer Field Evidence ({{ batch.field_evidence|length }})</div>
+        {% if batch.field_evidence %}
+        <div class="evidence-grid">
+          {% for ev in batch.field_evidence %}
+          <a class="evidence-item" href="{{ ev.file_url }}" target="_blank" rel="noreferrer">
+            {% if ev.kind == 'PHOTO' and ev.file_url %}
+              <img src="{{ ev.file_url }}" alt="{{ ev.label }}" />
+            {% else %}
+              <div style="height:110px;display:grid;place-items:center;background:#e7f4ec;border-radius:6px;color:var(--forest);font-weight:700;font-size:13px;">📄 Document</div>
+            {% endif %}
+            <span>{{ ev.label }}</span>
+          </a>
+          {% endfor %}
+        </div>
+        {% else %}
+        <p style="font-size:13px;color:var(--muted);">No farmer field evidence photos or documents uploaded.</p>
+        {% endif %}
+
+        <!-- Custody transfers -->
+        <div class="section-subtitle">Custody Transfers ({{ batch.transfers|length }})</div>
+        {% if batch.transfers %}
+          {% for t in batch.transfers %}
+          <div class="transfer-row">
+            <span class="status-badge badge-{{ t.status|lower }}" style="margin-bottom:0">{{ t.status }}</span>
+            <strong>{{ t.from_name }} ({{ t.from_role }}) → {{ t.to_name }} ({{ t.to_role }})</strong>
+            <span style="color:var(--muted)">{{ t.transfer_date }}</span>
+            <span style="color:var(--muted)">{{ t.transfer_location|default:"Location not recorded" }}</span>
+          </div>
+          {% endfor %}
+        {% else %}
+          <p style="font-size:13px;color:var(--muted);">No transfer events recorded.</p>
+        {% endif %}
+      </div>
+    </div>
+    {% empty %}
+    <div class="card"><div class="card-body">No source herb batches are linked to this product.</div></div>
+    {% endfor %}
+
+    <p class="disclaimer">
+      This page shows the current records supplied by the botanical traceability service.
+    </p>
+  </main>
+
+  <div class="modal-backdrop" id="stageModal" onclick="if (event.target === this) closeStageModal()">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="stageModalTitle">Stage Details</h3>
+        <button type="button" class="modal-close" onclick="closeStageModal()">✕</button>
+      </div>
+      <div style="margin-bottom:10px;"><span class="status-badge" id="stageModalBadge"></span></div>
+      <div class="kv-list" id="stageModalRows"></div>
+    </div>
+  </div>
+
+  <script>
+    function openStageModal(data) {
+      document.getElementById('stageModalTitle').textContent = data.title;
+      const badge = document.getElementById('stageModalBadge');
+      badge.textContent = data.status;
+      badge.className = 'status-badge badge-' + String(data.status || '').toLowerCase();
+      const rowsEl = document.getElementById('stageModalRows');
+      rowsEl.innerHTML = '';
+      (data.rows || []).forEach(function (pair) {
+        const row = document.createElement('div');
+        row.className = 'kv-row';
+        const label = document.createElement('span');
+        label.textContent = pair[0];
+        const val = document.createElement('strong');
+        val.textContent = pair[1] || '—';
+        row.appendChild(label);
+        row.appendChild(val);
+        rowsEl.appendChild(row);
+      });
+      document.getElementById('stageModal').classList.add('open');
+    }
+    function closeStageModal() {
+      document.getElementById('stageModal').classList.remove('open');
+    }
+  </script>
+</body>
+</html>

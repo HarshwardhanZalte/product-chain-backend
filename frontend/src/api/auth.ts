@@ -30,6 +30,9 @@ export const authApi = {
   resetPassword: async (input: { email: string; otp: string; new_password: string }) => (
     await api.post<ApiDetail>('/api/auth/reset-password/', input)
   ).data,
+  changePassword: async (input: { current_password: string; new_password: string }) => (
+    await api.post<ApiDetail>('/api/auth/change-password/', input)
+  ).data,
   logout: async (refresh: string) => (
     await api.post<ApiDetail>('/api/auth/logout/', { refresh })
   ).data,
