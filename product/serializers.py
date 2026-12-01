@@ -85,6 +85,7 @@ class ProductCreateSerializer(serializers.Serializer):
 class ProductSerializer(serializers.ModelSerializer):
     product_image = serializers.SerializerMethodField()
     qr_code_image = serializers.SerializerMethodField()
+    verification_url = serializers.SerializerMethodField()
     source_batches = ProductSourceBatchSerializer(
         source='input_batches',
         many=True,
@@ -105,4 +106,12 @@ class ProductSerializer(serializers.ModelSerializer):
 
     @extend_schema_field(serializers.URLField(allow_null=True))
     def get_qr_code_image(self, obj) -> str | None:
-        return _product_asset_url(self, obj, 'qr')
+        return None
+
+    @extend_schema_field(serializers.URLField())
+    def get_verification_url(self, obj) -> str:
+        if obj.verification_url:
+            return obj.verification_url
+        url = reverse('product-verify-html', kwargs={'qr_reference': obj.qr_reference})
+        request = self.context.get('request')
+        return request.build_absolute_uri(url) if request else url

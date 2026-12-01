@@ -86,6 +86,8 @@ class FarmerProfileSerializer(serializers.ModelSerializer):
 
 
 class HerbBatchSerializer(serializers.ModelSerializer):
+    current_owner_role = serializers.CharField(source='current_owner.role', read_only=True)
+
     class Meta:
         model = HerbBatch
         exclude = ('organization',)

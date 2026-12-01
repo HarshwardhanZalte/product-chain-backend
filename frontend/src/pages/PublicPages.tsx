@@ -6,6 +6,8 @@ import { useQuery } from '@tanstack/react-query'
 import { productApi } from '../api/products'
 import { getApiErrorMessage } from '../api/client'
 import type { ProductVerification } from '../api/types'
+import type { BatchHistoryEvent } from '../api/farmer'
+import { TraceabilityGraph } from '../components/TraceabilityGraph'
 import { Button, Card, EmptyState, ErrorState, LoadingState, StatusBadge } from '../components/UI'
 
 function PublicShell({ children }: { children: ReactNode }) {
@@ -165,64 +167,202 @@ function VerificationRecord({ verification }: { verification: ProductVerificatio
         <div className="verification-product">
           <StatusBadge value={verification.verification_status} />
           <h2>{product.product_name}</h2>
-          <p>{product.product_type} · Batch {product.batch_number}</p>
-          <div className="verification-manufacturer"><ShieldCheck size={15} /> Manufactured by {product.manufacturer_name}</div>
+          <p>{product.product_type} · Batch {product.batch_number}{product.total_quantity ? ` · ${product.total_quantity} ${product.unit ?? ''}` : ''}</p>
+          <div className="verification-manufacturer"><ShieldCheck size={15} /> Manufactured by {product.manufacturer_name}{product.manufacturer_registration ? ` (${product.manufacturer_registration})` : ''}</div>
           <div className="verification-meta">
             <span>Manufactured {formatDate(product.manufacture_date)}</span>
+            {product.expiry_date && <span>Expires {formatDate(product.expiry_date)}</span>}
             <span>Product status: {product.status.replaceAll('_', ' ')}</span>
           </div>
+          {product.description && <p style={{ marginTop: 8, fontSize: 13 }}>{product.description}</p>}
         </div>
       </div>
-      <Card title="Manufacturing record" subtitle="Current backend production data">
+      <Card title="Manufacturing record" subtitle={manufacturing.manufacturing_id ? `Run ${manufacturing.manufacturing_id}` : 'Current backend production data'}>
         <div className="card-body key-value-list">
+          {product.manufacturer_address && <KeyValue label="Manufacturer address" value={product.manufacturer_address} />}
           <KeyValue label="Process date" value={formatDate(manufacturing.process_date)} />
           <KeyValue label="Process description" value={manufacturing.process_description} />
+          {manufacturing.facility_line && <KeyValue label="Facility line" value={manufacturing.facility_line} />}
+          {manufacturing.standard_operating_procedure && <KeyValue label="SOP reference" value={manufacturing.standard_operating_procedure} />}
+          {manufacturing.solvent_method && <KeyValue label="Solvent / method" value={manufacturing.solvent_method} />}
           <KeyValue label="Recorded output" value={`${manufacturing.output_quantity} ${manufacturing.unit}`} />
         </div>
       </Card>
       <section className="lineage-section">
         <div className="eyebrow">Product lineage</div>
-        <h2>Input batches & quality records</h2>
+        <h2>Input batches, traceability graph, lab reports &amp; farmer evidence</h2>
         {verification.input_herb_batches.length === 0 ? (
           <EmptyState title="No source batches listed" message="The public verification response contains no input-batch records." />
-        ) : verification.input_herb_batches.map((batch) => (
-          <Card className="lineage-card" key={batch.batch_id} title={`${batch.herb_name} · ${batch.batch_id}`} subtitle={batch.botanical_name}>
-            <div className="card-body">
-              <div className="key-value-list">
-                <KeyValue label="Input amount" value={`${batch.quantity_used} ${batch.unit}`} />
-                <KeyValue label="Harvest origin" value={[batch.origin.village, batch.origin.district, batch.origin.state].filter(Boolean).join(', ') || 'Not recorded'} />
-                <KeyValue label="Harvest date" value={formatDate(batch.origin.collection_date)} />
-                <KeyValue label="Latest laboratory status" value={batch.laboratory_test_status ?? 'No approved test recorded'} />
-                <KeyValue label="Laboratory" value={batch.laboratory_name ?? 'Not available'} />
-                <KeyValue label="Certificate" value={batch.certificate_available ? 'Available to authorized users' : 'Not available'} />
-              </div>
-              {batch.lab_measurements.length > 0 && (
-                <div className="table-wrap" style={{ marginTop: 16 }}>
-                  <table className="data-table">
-                    <thead><tr><th>Analyte</th><th>Method</th><th>Result</th><th>Threshold</th><th>Verdict</th></tr></thead>
-                    <tbody>{batch.lab_measurements.map((measurement, index) => (
-                      <tr key={`${measurement.analyte}-${index}`}>
-                        <td>{measurement.analyte}</td><td>{measurement.method}</td>
-                        <td>{measurement.result_value} {measurement.unit}</td><td>{measurement.threshold || '—'}</td>
-                        <td><StatusBadge value={measurement.verdict} /></td>
-                      </tr>
-                    ))}</tbody>
-                  </table>
+        ) : verification.input_herb_batches.map((batch) => {
+          const graphEvents: BatchHistoryEvent[] = [
+            {
+              event_type: 'BATCH_REGISTERED',
+              event_id: batch.batch_id,
+              status: 'VERIFIED',
+              occurred_at: batch.origin.collection_date,
+              herb_name: batch.herb_name,
+              botanical_name: batch.botanical_name,
+              farmer_name: batch.farmer_name,
+              origin: [batch.origin.village, batch.origin.district, batch.origin.state].filter(Boolean).join(', '),
+              collection_date: batch.origin.collection_date,
+              quantity: batch.quantity_used,
+              unit: batch.unit,
+              gacp_attested: batch.gacp_attested,
+            },
+            ...batch.transfer_history.map((t) => ({
+              event_type: 'TRANSFER',
+              event_id: t.event_id,
+              status: t.status,
+              occurred_at: t.transfer_date,
+              from: t.from_name,
+              from_role: t.from_role,
+              to: t.to_name,
+              to_role: t.to_role,
+              quantity: t.quantity,
+              unit: batch.unit,
+              transfer_date: t.transfer_date,
+              transfer_location: t.transfer_location,
+              remarks: t.remarks,
+            })),
+            ...(batch.lab_reports ?? []).map((r) => ({
+              event_type: 'LAB_TEST',
+              event_id: r.test_id,
+              status: r.status,
+              occurred_at: r.test_date,
+              laboratory: r.laboratory_name,
+              test_type: r.test_type,
+              test_date: r.test_date,
+              test_result: r.test_result,
+              result_summary: r.result_summary,
+              remarks: r.remarks,
+              measurements: r.measurements,
+            })),
+            {
+              event_type: 'PRODUCT',
+              event_id: product.product_id,
+              status: product.status,
+              occurred_at: product.manufacture_date,
+              product_name: product.product_name,
+              product_type: product.product_type,
+              batch_number: product.batch_number,
+              manufacture_date: product.manufacture_date,
+              total_quantity: product.total_quantity,
+              unit: product.unit,
+              qr_reference: product.qr_reference,
+            },
+          ]
+          return (
+            <Card className="lineage-card" key={batch.batch_id} title={`${batch.herb_name} · ${batch.batch_id}`} subtitle={`${batch.botanical_name}${batch.farmer_name ? ` · Farmer: ${batch.farmer_name}` : ''}`}>
+              <div className="card-body">
+                <div className="key-value-list">
+                  <KeyValue label="Input amount" value={`${batch.quantity_used} ${batch.unit}`} />
+                  <KeyValue label="Harvest origin" value={[batch.origin.village, batch.origin.district, batch.origin.state].filter(Boolean).join(', ') || 'Not recorded'} />
+                  <KeyValue label="Harvest date" value={formatDate(batch.origin.collection_date)} />
+                  {batch.plant_part && <KeyValue label="Plant part" value={batch.plant_part} />}
+                  {batch.quality_grade && <KeyValue label="Quality grade" value={batch.quality_grade} />}
+                  <KeyValue label="Latest laboratory status" value={batch.laboratory_test_status ?? 'No approved test recorded'} />
+                  <KeyValue label="Laboratory" value={batch.laboratory_name ?? 'Not available'} />
+                  {batch.test_type && <KeyValue label="Test type" value={batch.test_type} />}
+                  {batch.test_date && <KeyValue label="Test date" value={formatDate(batch.test_date)} />}
+                  {batch.result_summary && <KeyValue label="Result summary" value={batch.result_summary} />}
+                  {batch.test_result && <KeyValue label="Observed lab result" value={batch.test_result} />}
+                  <KeyValue label="Certificate" value={batch.certificate_available ? 'Available to authorized users' : 'Not available'} />
                 </div>
-              )}
-              <div className="lineage-transfers">
-                <strong>Custody transfers</strong>
-                {batch.transfer_history.length === 0 ? <p>No transfer events in the public record.</p> : batch.transfer_history.map((transfer) => (
-                  <div className="transfer-history-item" key={transfer.event_id}>
-                    <span><StatusBadge value={transfer.status} /></span>
-                    <span>{formatDate(transfer.transfer_date)}</span>
-                    <span>{transfer.transfer_location || 'Location not recorded'}</span>
+
+                <div style={{ marginTop: 18 }}>
+                  <strong style={{ fontSize: 12, color: 'var(--forest)', display: 'block', marginBottom: 6 }}>
+                    Interactive traceability graph (click any stage for details &amp; lab reports)
+                  </strong>
+                  <TraceabilityGraph
+                    batch={{
+                      id: 0,
+                      batch_id: batch.batch_id,
+                      herb_name: batch.herb_name,
+                      botanical_name: batch.botanical_name,
+                      plant_part: batch.plant_part ?? '',
+                      cultivar: batch.cultivar ?? '',
+                      quality_grade: batch.quality_grade ?? '',
+                      description: '',
+                      packaging_details: '',
+                      drying_notes: '',
+                      gacp_attested: Boolean(batch.gacp_attested),
+                      quantity: batch.quantity_used,
+                      available_quantity: batch.quantity_used,
+                      unit: batch.unit,
+                      source_type: 'CULTIVATED',
+                      collection_date: batch.origin.collection_date,
+                      collection_time: batch.origin.collection_time ?? '',
+                      latitude: null,
+                      longitude: null,
+                      collection_address: '',
+                      village: batch.origin.village,
+                      district: batch.origin.district,
+                      state: batch.origin.state,
+                      status: batch.laboratory_test_status ?? 'VERIFIED',
+                      remarks: '',
+                      created_at: batch.origin.collection_date,
+                      farmer: 0,
+                      current_owner: 0,
+                    }}
+                    history={graphEvents}
+                  />
+                </div>
+
+                {(batch.field_evidence?.length ?? 0) > 0 && (
+                  <div style={{ marginTop: 18 }}>
+                    <strong style={{ fontSize: 12, color: 'var(--forest)', display: 'block', marginBottom: 8 }}>
+                      Farmer field evidence ({batch.field_evidence!.length})
+                    </strong>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>
+                      {batch.field_evidence!.map((ev) => (
+                        <a
+                          href={ev.file_url ?? '#'}
+                          key={ev.evidence_id}
+                          rel="noreferrer"
+                          style={{ border: '1px solid var(--line)', borderRadius: 10, padding: 8, textDecoration: 'none', color: 'var(--forest)', display: 'grid', gap: 6, background: '#fafbfa' }}
+                          target="_blank"
+                        >
+                          {ev.kind === 'PHOTO' && ev.file_url ? (
+                            <img alt={ev.label} src={ev.file_url} style={{ width: '100%', height: 100, objectFit: 'cover', borderRadius: 6 }} />
+                          ) : (
+                            <div style={{ height: 100, display: 'grid', placeItems: 'center', background: '#e7f4ec', borderRadius: 6, fontWeight: 700, fontSize: 12 }}>Document</div>
+                          )}
+                          <span style={{ fontSize: 11.5, fontWeight: 600 }}>{ev.label}</span>
+                        </a>
+                      ))}
+                    </div>
                   </div>
-                ))}
+                )}
+
+                {batch.lab_measurements.length > 0 && (
+                  <div className="table-wrap" style={{ marginTop: 16 }}>
+                    <table className="data-table">
+                      <thead><tr><th>Analyte</th><th>Method</th><th>Result</th><th>Threshold</th><th>Verdict</th></tr></thead>
+                      <tbody>{batch.lab_measurements.map((measurement, index) => (
+                        <tr key={`${measurement.analyte}-${index}`}>
+                          <td>{measurement.analyte}</td><td>{measurement.method}</td>
+                          <td>{measurement.result_value} {measurement.unit}</td><td>{measurement.threshold || '—'}</td>
+                          <td><StatusBadge value={measurement.verdict} /></td>
+                        </tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                )}
+                <div className="lineage-transfers">
+                  <strong>Custody transfers</strong>
+                  {batch.transfer_history.length === 0 ? <p>No transfer events in the public record.</p> : batch.transfer_history.map((transfer) => (
+                    <div className="transfer-history-item" key={transfer.event_id}>
+                      <span><StatusBadge value={transfer.status} /></span>
+                      {transfer.from_name && transfer.to_name && <strong>{transfer.from_name} → {transfer.to_name}</strong>}
+                      <span>{formatDate(transfer.transfer_date)}</span>
+                      <span>{transfer.transfer_location || 'Location not recorded'}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-          </Card>
-        ))}
+            </Card>
+          )
+        })}
       </section>
     </div>
   )

@@ -31,20 +31,20 @@ const navigation: Record<string, NavItem[]> = {
     { label: 'Dashboard', to: '/farmer', icon: Grid2X2 },
     { label: 'My Batches', to: '/farmer/batches', icon: Boxes },
     { label: 'Batch Transfers', to: '/farmer/transfers', icon: Truck },
-    { label: 'Account Profile', to: '/profile', icon: UserRound },
+    { label: 'Account Profile', to: '/farmer/profile', icon: UserRound },
   ],
   COLLECTOR: [
     { label: 'Dashboard', to: '/collector', icon: Grid2X2 },
     { label: 'Incoming Transfers', to: '/collector/incoming', icon: ClipboardList },
     { label: 'Available Batches', to: '/collector/batches', icon: Boxes },
     { label: 'Factory Transfers', to: '/collector/factory-transfers', icon: Truck },
-    { label: 'Account Profile', to: '/profile', icon: UserRound },
+    { label: 'Account Profile', to: '/collector/profile', icon: UserRound },
   ],
   LAB: [
     { label: 'Dashboard', to: '/lab', icon: Grid2X2 },
     { label: 'Assigned Tests', to: '/lab/requests', icon: FlaskConical },
     { label: 'Test History', to: '/lab/history', icon: Activity },
-    { label: 'Account Profile', to: '/profile', icon: UserRound },
+    { label: 'Account Profile', to: '/lab/profile', icon: UserRound },
   ],
   FACTORY: [
     { label: 'Dashboard', to: '/factory', icon: Grid2X2 },
@@ -52,7 +52,7 @@ const navigation: Record<string, NavItem[]> = {
     { label: 'Input Inventory', to: '/factory/inventory', icon: Boxes },
     { label: 'Manufacturing', to: '/factory/manufacturing', icon: Factory },
     { label: 'Products & QR Codes', to: '/factory/products', icon: QrCode },
-    { label: 'Account Profile', to: '/profile', icon: UserRound },
+    { label: 'Account Profile', to: '/factory/profile', icon: UserRound },
   ],
 }
 

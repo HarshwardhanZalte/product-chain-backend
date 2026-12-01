@@ -1,4 +1,51 @@
-{% extends "admin_panel/base.html" %}{% block content %}<h1 class="h3">Laboratory Tests</h1>
-<table class="table table-striped bg-white"><thead><tr><th>Test ID</th><th>Batch</th><th>Laboratory</th><th>Status</th><th>Certificate</th></tr></thead><tbody>
-{% for item in page_obj %}<tr><td>{{ item.test_id }}</td><td>{{ item.batch.batch_id }}</td><td>{{ item.laboratory.laboratory_name }}</td><td>{{ item.status }}</td><td>{% if item.certificate_file %}<a href="{{ item.certificate_file.url }}">View</a>{% else %}-{% endif %}</td></tr>{% endfor %}
-</tbody></table>{% include "admin_panel/pagination.html" %}{% endblock %}
+{% extends "admin_panel/base.html" %}
+{% block title %}Laboratory Tests{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <h1>Laboratory Tests</h1>
+  <p>Inspect submitted laboratory tests, results, and assay measurements.</p>
+</div>
+
+<div class="card mb-3">
+  <div class="card-body">
+    <form method="get" class="row g-2 align-items-center">
+      <div class="col-md-5"><input type="text" name="q" value="{{ request.GET.q }}" class="form-control" placeholder="Search batch ID, herb, lab, or test type…"></div>
+      <div class="col-md-3">
+        <select name="status" class="form-select">
+          <option value="">All statuses</option>
+          {% for code, label in statuses %}
+          <option value="{{ code }}" {% if request.GET.status == code %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2"><button type="submit" class="btn btn-primary w-100">Filter</button></div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table">
+      <thead><tr><th>Test ID</th><th>Batch</th><th>Herb</th><th>Laboratory</th><th>Test Type</th><th>Date</th><th>Status</th><th>Certificate</th><th>Details</th></tr></thead>
+      <tbody>
+        {% for item in page_obj %}
+        <tr>
+          <td><code>{{ item.test_id }}</code></td>
+          <td><a href="{% url 'admin_batch_detail' item.batch.batch_id %}">{{ item.batch.batch_id }}</a></td>
+          <td>{{ item.batch.herb_name }}</td>
+          <td>{{ item.laboratory.laboratory_name }}</td>
+          <td>{{ item.test_type }}</td>
+          <td>{{ item.test_date }}</td>
+          <td><span class="status-badge status-neutral">{{ item.status }}</span></td>
+          <td>{% if item.certificate_file %}<a href="{{ item.certificate_file.url }}" target="_blank">View</a>{% else %}-{% endif %}</td>
+          <td><a class="btn btn-sm btn-outline-primary" href="{% url 'admin_lab_test_detail' item.test_id %}">Full details</a></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="9" class="text-muted">No laboratory tests found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% include "admin_panel/pagination.html" %}
+{% endblock %}

@@ -1,11 +1,10 @@
 from decimal import Decimal
 
 from django.conf import settings
-from django.core.files.base import ContentFile
 from django.db import transaction
 from django.db.models import Sum
 from django.http import FileResponse
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from rest_framework import generics, permissions
 from rest_framework.response import Response
@@ -21,31 +20,12 @@ from .models import Product, ProductBatch
 from .serializers import ProductCreateSerializer, ProductSerializer
 
 
-def generate_product_qr(product):
-    import qrcode
-
-    frontend_base_url = getattr(
-        settings,
-        'PRODUCT_VERIFICATION_FRONTEND_URL',
-        '',
-    ).rstrip('/')
-    if frontend_base_url:
-        verification_url = f'{frontend_base_url}/verify/{product.qr_reference}/'
-    else:
-        base_url = settings.PRODUCT_VERIFICATION_BASE_URL
-        verification_url = f"{base_url.rstrip('/')}/api/products/verify/{product.qr_reference}/"
-    qr = qrcode.QRCode(version=1, box_size=8, border=4)
-    qr.add_data(verification_url)
-    qr.make(fit=True)
-    image = qr.make_image(fill_color='black', back_color='white')
-    from io import BytesIO
-    buffer = BytesIO()
-    image.save(buffer, format='PNG')
-    product.qr_code_image.save(
-        f'{product.qr_reference}.png',
-        ContentFile(buffer.getvalue()),
-        save=True,
-    )
+def build_product_verification_url(product, request=None):
+    relative_url = reverse('product-verify-html', kwargs={'qr_reference': product.qr_reference})
+    if request is not None:
+        return request.build_absolute_uri(relative_url)
+    base_url = settings.PRODUCT_VERIFICATION_BASE_URL.rstrip('/')
+    return f'{base_url}{relative_url}'
 
 
 class ProductCreateView(APIView):
@@ -100,7 +80,8 @@ class ProductCreateView(APIView):
                 quantity_used=link.quantity_used,
                 unit=link.unit,
             )
-        generate_product_qr(product)
+        product.verification_url = build_product_verification_url(product, request)
+        product.save(update_fields=['verification_url', 'updated_at'])
         log_activity(
             request.user,
             'PRODUCT_CREATED',
@@ -108,7 +89,7 @@ class ProductCreateView(APIView):
             product.product_id,
             f'Created product {product.product_name}',
         )
-        return Response(ProductSerializer(product).data, status=201)
+        return Response(ProductSerializer(product, context={'request': request}).data, status=201)
 
 
 class ProductListView(generics.ListAPIView):
@@ -146,8 +127,9 @@ class ProductQRView(APIView):
             profile = getattr(request.user, 'factory_profile', None)
             if not profile or product.manufacturer_id != profile.id:
                 return Response({'detail': 'Access denied.'}, status=403)
-        generate_product_qr(product)
-        return Response(ProductSerializer(product).data)
+        product.verification_url = build_product_verification_url(product, request)
+        product.save(update_fields=['verification_url', 'updated_at'])
+        return Response(ProductSerializer(product, context={'request': request}).data)
 
 
 class PublicProductAssetView(APIView):
@@ -189,10 +171,13 @@ class PublicProductVerificationView(APIView):
             Product.objects
             .select_related('manufacturer', 'manufacturing_record')
             .prefetch_related(
+                'input_batches__herb_batch__farmer',
+                'input_batches__herb_batch__field_evidence',
                 'input_batches__herb_batch__laboratory_tests',
                 'input_batches__herb_batch__laboratory_tests__laboratory',
                 'input_batches__herb_batch__laboratory_tests__measurements',
-                'input_batches__herb_batch__transfers',
+                'input_batches__herb_batch__transfers__from_party',
+                'input_batches__herb_batch__transfers__to_party',
             )
             .filter(qr_reference=qr_reference)
             .first()
@@ -215,6 +200,12 @@ class PublicProductVerificationView(APIView):
                 'batch_id': batch.batch_id,
                 'herb_name': batch.herb_name,
                 'botanical_name': batch.botanical_name,
+                'plant_part': batch.plant_part,
+                'cultivar': batch.cultivar,
+                'quality_grade': batch.quality_grade,
+                'source_type': batch.source_type,
+                'gacp_attested': batch.gacp_attested,
+                'farmer_name': batch.farmer.farmer_name,
                 'quantity_used': str(link.quantity_used),
                 'unit': link.unit,
                 'origin': {
@@ -222,11 +213,34 @@ class PublicProductVerificationView(APIView):
                     'district': batch.district,
                     'state': batch.state,
                     'collection_date': batch.collection_date,
+                    'collection_time': batch.collection_time,
                 },
+                'field_evidence': [
+                    {
+                        'evidence_id': str(ev.evidence_id),
+                        'kind': ev.kind,
+                        'file_url': request.build_absolute_uri(ev.file.url) if ev.file else None,
+                        'label': ev.label or ev.kind,
+                        'created_at': ev.created_at,
+                    }
+                    for ev in batch.field_evidence.all()
+                ],
                 'laboratory_test_status': latest_test.status if latest_test else None,
                 'certificate_available': bool(latest_test and latest_test.certificate_file),
                 'laboratory_name': (
                     latest_test.laboratory.laboratory_name if latest_test else None
+                ),
+                'test_type': latest_test.test_type if latest_test else None,
+                'test_date': latest_test.test_date if latest_test else None,
+                'test_result': (
+                    latest_test.test_result
+                    if latest_test and latest_test.status in (LabTest.Status.APPROVED, LabTest.Status.REJECTED)
+                    else None
+                ),
+                'result_summary': (
+                    latest_test.result_summary
+                    if latest_test and latest_test.status in (LabTest.Status.APPROVED, LabTest.Status.REJECTED)
+                    else None
                 ),
                 'lab_measurements': (
                     [
@@ -245,15 +259,47 @@ class PublicProductVerificationView(APIView):
                         }
                         for measurement in latest_test.measurements.all()
                     ]
-                    if latest_test and latest_test.status == LabTest.Status.APPROVED
+                    if latest_test and latest_test.status in (LabTest.Status.APPROVED, LabTest.Status.REJECTED)
                     else []
                 ),
+                'lab_reports': [
+                    {
+                        'test_id': str(test.test_id),
+                        'laboratory_name': test.laboratory.laboratory_name,
+                        'test_type': test.test_type,
+                        'test_date': test.test_date,
+                        'status': test.status,
+                        'test_result': test.test_result if test.status in (LabTest.Status.APPROVED, LabTest.Status.REJECTED) else '',
+                        'result_summary': test.result_summary if test.status in (LabTest.Status.APPROVED, LabTest.Status.REJECTED) else '',
+                        'remarks': test.remarks,
+                        'certificate_available': bool(test.certificate_file),
+                        'measurements': [
+                            {
+                                'analyte': m.analyte,
+                                'method': m.method,
+                                'result_value': m.result_value,
+                                'numeric_value': str(m.numeric_value) if m.numeric_value is not None else None,
+                                'unit': m.unit,
+                                'threshold': m.threshold,
+                                'verdict': m.verdict,
+                            }
+                            for m in test.measurements.all()
+                        ] if test.status in (LabTest.Status.APPROVED, LabTest.Status.REJECTED) else [],
+                    }
+                    for test in tests
+                ],
                 'transfer_history': [
                     {
                         'event_id': str(event.event_id),
                         'status': event.status,
+                        'from_name': event.from_party.name,
+                        'from_role': event.from_party.role,
+                        'to_name': event.to_party.name,
+                        'to_role': event.to_party.role,
+                        'quantity': str(event.quantity),
                         'transfer_date': event.transfer_date,
                         'transfer_location': event.transfer_location,
+                        'remarks': event.remarks,
                     }
                     for event in batch.transfers.all()
                 ],
@@ -275,10 +321,17 @@ class PublicProductVerificationView(APIView):
                 'product_id': str(product.product_id),
                 'product_name': product.product_name,
                 'product_type': product.product_type,
+                'description': product.description,
                 'manufacture_date': product.manufacture_date,
+                'expiry_date': product.expiry_date,
+                'total_quantity': str(product.total_quantity),
+                'unit': product.unit,
                 'status': product.status,
                 'manufacturer_name': product.manufacturer.factory_name,
+                'manufacturer_registration': product.manufacturer.registration_number,
+                'manufacturer_address': product.manufacturer.address,
                 'batch_number': product.batch_number,
+                'qr_reference': product.qr_reference,
                 'product_image_url': (
                     request.build_absolute_uri(
                         reverse(
@@ -305,10 +358,176 @@ class PublicProductVerificationView(APIView):
                 ),
             },
             'manufacturing': {
+                'manufacturing_id': product.manufacturing_record.manufacturing_id,
                 'process_date': product.manufacturing_record.process_date,
                 'process_description': product.manufacturing_record.process_description,
                 'output_quantity': str(product.manufacturing_record.output_quantity),
                 'unit': product.manufacturing_record.unit,
+                'facility_line': product.manufacturing_record.facility_line,
+                'standard_operating_procedure': product.manufacturing_record.standard_operating_procedure,
+                'solvent_method': product.manufacturing_record.solvent_method,
             },
             'input_herb_batches': input_batches,
         })
+
+
+# Bug #13: HTML page — rendered when consumer scans QR code
+class PublicProductVerificationHTMLView(APIView):
+    permission_classes = (permissions.AllowAny,)
+    authentication_classes = ()
+
+    def get(self, request, qr_reference):
+        product = (
+            Product.objects
+            .select_related('manufacturer', 'manufacturing_record')
+            .prefetch_related(
+                'input_batches__herb_batch__farmer',
+                'input_batches__herb_batch__field_evidence',
+                'input_batches__herb_batch__laboratory_tests',
+                'input_batches__herb_batch__laboratory_tests__laboratory',
+                'input_batches__herb_batch__laboratory_tests__measurements',
+                'input_batches__herb_batch__transfers__from_party',
+                'input_batches__herb_batch__transfers__to_party',
+            )
+            .filter(qr_reference=qr_reference)
+            .first()
+        )
+        if not product:
+            return render(request, 'product/verify_not_found.html',
+                          {'qr_reference': qr_reference}, status=404)
+
+        input_batches = []
+        verification_status = 'VERIFIED'
+        for link in product.input_batches.all():
+            batch = link.herb_batch
+            tests = batch.laboratory_tests.all()
+            latest_test = tests[0] if tests else None
+            if batch.status == 'REJECTED' or (latest_test and latest_test.status == 'REJECTED'):
+                verification_status = 'REJECTED'
+            elif batch.status == 'ON_HOLD' or not latest_test or latest_test.status != 'APPROVED':
+                if verification_status != 'REJECTED':
+                    verification_status = 'INCOMPLETE'
+
+            transfers = [
+                {
+                    'event_id': str(event.event_id),
+                    'status': event.status,
+                    'from_name': event.from_party.name,
+                    'from_role': event.from_party.role,
+                    'to_name': event.to_party.name,
+                    'to_role': event.to_party.role,
+                    'quantity': str(event.quantity),
+                    'transfer_date': event.transfer_date,
+                    'transfer_location': event.transfer_location,
+                    'remarks': event.remarks,
+                }
+                for event in batch.transfers.all()
+            ]
+            evidence_list = [
+                {
+                    'evidence_id': str(ev.evidence_id),
+                    'kind': ev.kind,
+                    'file_url': request.build_absolute_uri(ev.file.url) if ev.file else None,
+                    'label': ev.label or ev.kind,
+                    'created_at': ev.created_at,
+                }
+                for ev in batch.field_evidence.all()
+            ]
+            lab_reports = [
+                {
+                    'test_id': str(test.test_id),
+                    'lab_name': test.laboratory.laboratory_name,
+                    'test_type': test.test_type,
+                    'test_date': test.test_date,
+                    'status': test.status,
+                    'test_result': test.test_result if test.status in (LabTest.Status.APPROVED, LabTest.Status.REJECTED) else '',
+                    'result_summary': test.result_summary if test.status in (LabTest.Status.APPROVED, LabTest.Status.REJECTED) else '',
+                    'remarks': test.remarks,
+                    'certificate_available': bool(test.certificate_file),
+                    'measurements': [
+                        {
+                            'analyte': m.analyte,
+                            'method': m.method,
+                            'result_value': m.result_value,
+                            'unit': m.unit,
+                            'threshold': m.threshold,
+                            'verdict': m.verdict,
+                        }
+                        for m in test.measurements.all()
+                    ] if test.status in (LabTest.Status.APPROVED, LabTest.Status.REJECTED) else [],
+                }
+                for test in tests
+            ]
+            measurements = []
+            if latest_test and latest_test.status in (LabTest.Status.APPROVED, LabTest.Status.REJECTED):
+                measurements = [
+                    {
+                        'analyte': m.analyte,
+                        'method': m.method,
+                        'result_value': m.result_value,
+                        'unit': m.unit,
+                        'threshold': m.threshold,
+                        'verdict': m.verdict,
+                    }
+                    for m in latest_test.measurements.all()
+                ]
+            input_batches.append({
+                'batch_id': batch.batch_id,
+                'herb_name': batch.herb_name,
+                'botanical_name': batch.botanical_name,
+                'plant_part': batch.plant_part,
+                'cultivar': batch.cultivar,
+                'quality_grade': batch.quality_grade,
+                'source_type': batch.get_source_type_display(),
+                'gacp_attested': batch.gacp_attested,
+                'farmer_name': batch.farmer.farmer_name,
+                'quantity_used': str(link.quantity_used),
+                'unit': link.unit,
+                'village': batch.village,
+                'district': batch.district,
+                'state': batch.state,
+                'collection_date': batch.collection_date,
+                'lab_status': latest_test.status if latest_test else None,
+                'lab_name': latest_test.laboratory.laboratory_name if latest_test else None,
+                'test_type': latest_test.test_type if latest_test else None,
+                'test_date': latest_test.test_date if latest_test else None,
+                'test_result': (
+                    latest_test.test_result
+                    if latest_test and latest_test.status in (LabTest.Status.APPROVED, LabTest.Status.REJECTED)
+                    else None
+                ),
+                'result_summary': (
+                    latest_test.result_summary
+                    if latest_test and latest_test.status in (LabTest.Status.APPROVED, LabTest.Status.REJECTED)
+                    else None
+                ),
+                'certificate_available': bool(latest_test and latest_test.certificate_file),
+                'measurements': measurements,
+                'lab_reports': lab_reports,
+                'field_evidence': evidence_list,
+                'transfers': transfers,
+            })
+
+        if product.status in ('REJECTED', 'HOLD'):
+            verification_status = 'REJECTED'
+        elif (
+            product.status not in ('ACTIVE', 'COMPLETED')
+            or product.manufacturing_record.status != ManufacturingRecord.Status.COMPLETED
+        ) and verification_status != 'REJECTED':
+            verification_status = 'INCOMPLETE'
+        if not input_batches:
+            verification_status = 'INCOMPLETE'
+
+        product_image_url = None
+        if product.product_image:
+            product_image_url = request.build_absolute_uri(
+                reverse('product-asset', kwargs={'product_id': product.product_id, 'asset': 'image'})
+            )
+
+        context = {
+            'product': product,
+            'product_image_url': product_image_url,
+            'verification_status': verification_status,
+            'input_batches': input_batches,
+        }
+        return render(request, 'product/verify.html', context)

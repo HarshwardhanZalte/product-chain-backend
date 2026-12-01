@@ -77,7 +77,6 @@ export default function App() {
         <Route element={<RequireAuth />}>
           <Route element={<OnboardingPage />} path="/onboarding" />
           <Route element={<PendingApprovalPage />} path="/pending" />
-          <Route element={<ProfilePage />} path="/profile" />
           <Route element={<RequireRole roles={['ADMIN']} />}>
             <Route element={<AdminEntryPage />} path="/admin" />
           </Route>
@@ -88,6 +87,7 @@ export default function App() {
               <Route element={<RegisterBatchPage />} path="batches/new" />
               <Route element={<FarmerBatchDetailPage />} path="batches/:batchId" />
               <Route element={<FarmerTransfersPage />} path="transfers" />
+              <Route element={<ProfilePage />} path="profile" />
             </Route>
           </Route>
           <Route element={<RequireRole roles={['COLLECTOR']} />}>
@@ -97,6 +97,7 @@ export default function App() {
               <Route element={<CollectorIncomingDetailPage />} path="incoming/:eventId" />
               <Route element={<CollectorBatchesPage />} path="batches" />
               <Route element={<CollectorFactoryTransferPage />} path="factory-transfers" />
+              <Route element={<ProfilePage />} path="profile" />
             </Route>
           </Route>
           <Route element={<RequireRole roles={['LAB']} />}>
@@ -105,6 +106,7 @@ export default function App() {
               <Route element={<LabRequestsPage />} path="requests" />
               <Route element={<LabRequestsPage history />} path="history" />
               <Route element={<LabTestDetailPage />} path="tests/:testId" />
+              <Route element={<ProfilePage />} path="profile" />
             </Route>
           </Route>
           <Route element={<RequireRole roles={['FACTORY']} />}>
@@ -114,8 +116,10 @@ export default function App() {
               <Route element={<FactoryInventoryPage />} path="inventory" />
               <Route element={<FactoryManufacturingPage />} path="manufacturing" />
               <Route element={<FactoryProductsPage />} path="products" />
+              <Route element={<ProfilePage />} path="profile" />
             </Route>
           </Route>
+          <Route element={<ProfilePage />} path="/profile" />
         </Route>
         <Route element={<QrScannerPage />} path="/scan" />
         <Route element={<VerificationRoute />} path="/verify/:reference" />

@@ -106,3 +106,42 @@ class ActivityLog(models.Model):
 
     class Meta:
         ordering = ('-created_at',)
+
+
+class ProfileEditRequest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = 'PENDING', 'Pending'
+        APPROVED = 'APPROVED', 'Approved'
+        REJECTED = 'REJECTED', 'Rejected'
+
+    request_id = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='profile_edit_requests',
+    )
+    profile_type = models.CharField(max_length=50)
+    profile_id = models.CharField(max_length=100)
+    previous_data = models.JSONField(default=dict)
+    proposed_data = models.JSONField(default=dict)
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    reviewed_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        related_name='reviewed_profile_edits',
+        blank=True,
+        null=True,
+    )
+    review_note = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ('-created_at',)
+
+    def __str__(self):
+        return f'PROFILE_EDIT ({self.user.email}) - {self.status}'

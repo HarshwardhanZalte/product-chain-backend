@@ -7,6 +7,7 @@ import {
   ClipboardCheck,
   Copy,
   Factory,
+  GitBranch,
   Package,
   PackageCheck,
   Plus,
@@ -22,8 +23,10 @@ import { z } from 'zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { factoryApi, type ManufacturingInput } from '../api/factory'
 import { getApiErrorMessage } from '../api/client'
-import { downloadBlob, productApi } from '../api/products'
 import type { HerbBatch, ManufacturingRecord, Product, TransferEvent } from '../api/types'
+import { downloadQrPng, QrCodeView } from '../components/QrCodeView'
+import { SearchableSelect } from '../components/SearchableSelect'
+import { BatchTraceabilityModal } from '../components/TraceabilityGraph'
 import { Button, Card, EmptyState, ErrorState, FieldError, LoadingState, Modal, PageHeader, StatCard, StatusBadge } from '../components/UI'
 import { useToast } from '../components/ToastProvider'
 
@@ -35,16 +38,18 @@ function IncomingTransferTable({
   events,
   onReceive,
   workingId,
+  onTrace,
 }: {
   events: TransferEvent[]
   onReceive: (event: TransferEvent) => void
   workingId?: string
+  onTrace?: (batchId: string) => void
 }) {
-  if (!events.length) return <EmptyState title="No incoming batches" message="A batch appears here after a Collector initiates a transfer to your account." />
+  if (!events.length) return <EmptyState title="No incoming batches" message="A batch appears here after a Collector or Farmer initiates a transfer to your account." />
   return (
     <div className="table-wrap">
       <table className="data-table">
-        <thead><tr><th>Batch & origin</th><th>Collector</th><th>Quantity</th><th>Transfer location</th><th>Status</th><th>Action</th></tr></thead>
+        <thead><tr><th>Batch & origin</th><th>Sender</th><th>Quantity</th><th>Transfer location</th><th>Status</th><th>Action</th></tr></thead>
         <tbody>
           {events.map((event) => (
             <tr key={event.event_id}>
@@ -54,9 +59,16 @@ function IncomingTransferTable({
               <td>{event.transfer_location || '—'}</td>
               <td><StatusBadge value={event.status} /></td>
               <td>
-                <Button disabled={workingId === event.event_id} onClick={() => onReceive(event)}>
-                  {workingId === event.event_id ? 'Receiving…' : 'Receive batch'} <Check size={12} />
-                </Button>
+                <div className="toolbar">
+                  {onTrace && (
+                    <Button onClick={() => onTrace(event.batch_identifier)} variant="quiet">
+                      <GitBranch size={12} /> Traceability
+                    </Button>
+                  )}
+                  <Button disabled={workingId === event.event_id} onClick={() => onReceive(event)}>
+                    {workingId === event.event_id ? 'Receiving…' : 'Receive batch'} <Check size={12} />
+                  </Button>
+                </div>
               </td>
             </tr>
           ))}
@@ -93,10 +105,10 @@ export function FactoryDashboardPage() {
     <PageContent>
       <PageHeader eyebrow="Factory workspace" title="Factory operations" description="Receive approved herb batches, manage manufacturing runs, and serialize finished products." />
       <div className="stat-grid">
-        <StatCard icon={<Truck size={16} />} label="Incoming transfers" value={incoming.data?.count ?? 0} />
-        <StatCard icon={<Boxes size={16} />} label="Available input batches" value={inventory.data?.count ?? 0} />
-        <StatCard icon={<Factory size={16} />} label="Manufacturing records" value={dashboard.data?.manufacturing_records ?? 0} />
-        <StatCard icon={<PackageCheck size={16} />} label="Products" value={products.data?.count ?? 0} />
+        <StatCard icon={<Truck size={16} />} label="Incoming transfers" to="/factory/incoming" value={incoming.data?.count ?? 0} />
+        <StatCard icon={<Boxes size={16} />} label="Available input batches" to="/factory/inventory" value={inventory.data?.count ?? 0} />
+        <StatCard icon={<Factory size={16} />} label="Manufacturing records" to="/factory/manufacturing" value={dashboard.data?.manufacturing_records ?? 0} />
+        <StatCard icon={<PackageCheck size={16} />} label="Products" to="/factory/products" value={products.data?.count ?? 0} />
       </div>
       <div style={{ display: 'grid', gap: 17 }}>
         <Card title="Pending incoming batches" subtitle="Receive only transfers addressed to your Factory account." actions={<Link className="inline-link" to="/factory/incoming">View incoming <ArrowRight size={12} /></Link>}>
@@ -117,6 +129,9 @@ export function FactoryDashboardPage() {
 export function FactoryIncomingPage() {
   const { notify } = useToast()
   const queryClient = useQueryClient()
+  const [search, setSearch] = useState('')
+  const [sortBy, setSortBy] = useState<'date_desc' | 'date_asc' | 'herb_asc' | 'qty_desc'>('date_desc')
+  const [traceBatchId, setTraceBatchId] = useState<string | null>(null)
   const incoming = useQuery({ queryKey: ['factory', 'incoming'], queryFn: factoryApi.pendingTransfers })
   const mutation = useMutation({
     mutationFn: (eventId: string) => factoryApi.receiveTransfer(eventId),
@@ -126,36 +141,99 @@ export function FactoryIncomingPage() {
       notify('Batch received. Custody has been updated.')
     },
   })
+  const events = useMemo(() => {
+    const raw = incoming.data?.results ?? []
+    const q = search.trim().toLowerCase()
+    const filtered = q
+      ? raw.filter((e) => `${e.herb_name} ${e.batch_identifier} ${e.from_party_name} ${e.transfer_location}`.toLowerCase().includes(q))
+      : [...raw]
+    filtered.sort((a, b) => {
+      if (sortBy === 'date_asc') return a.transfer_date.localeCompare(b.transfer_date)
+      if (sortBy === 'herb_asc') return a.herb_name.localeCompare(b.herb_name)
+      if (sortBy === 'qty_desc') return Number(b.quantity) - Number(a.quantity)
+      return b.transfer_date.localeCompare(a.transfer_date)
+    })
+    return filtered
+  }, [incoming.data?.results, search, sortBy])
+
   if (incoming.isLoading) return <PageContent><LoadingState /></PageContent>
   if (incoming.error) return <PageContent><ErrorState message={getApiErrorMessage(incoming.error)} onRetry={() => void incoming.refetch()} /></PageContent>
   return (
     <PageContent>
       <PageHeader eyebrow="Raw material intake" title="Incoming batches" description="Review the transfer details and acknowledge receipt to update custody." />
       {mutation.error && <div style={{ marginBottom: 15 }}><ErrorState message={getApiErrorMessage(mutation.error)} /></div>}
-      <Card title="Pending receiving queue" subtitle={`${incoming.data?.count ?? 0} transfers`}>
+      <Card
+        title="Pending receiving queue"
+        subtitle={`${events.length} transfers`}
+        actions={
+          <div className="toolbar">
+            <label className="search-control"><Search size={14} /><input aria-label="Search incoming" onChange={(e) => setSearch(e.target.value)} placeholder="Search batch, herb, sender…" value={search} /></label>
+            <select aria-label="Sort incoming" className="form-control" onChange={(e) => setSortBy(e.target.value as typeof sortBy)} style={{ width: 'auto' }} value={sortBy}>
+              <option value="date_desc">Newest first</option>
+              <option value="date_asc">Oldest first</option>
+              <option value="herb_asc">Herb (A-Z)</option>
+              <option value="qty_desc">Highest quantity</option>
+            </select>
+          </div>
+        }
+      >
         <IncomingTransferTable
-          events={incoming.data?.results ?? []}
+          events={events}
           onReceive={(event) => mutation.mutate(event.event_id)}
+          onTrace={(id) => setTraceBatchId(id)}
           workingId={mutation.isPending ? mutation.variables : undefined}
         />
       </Card>
+      {traceBatchId && <BatchTraceabilityModal batchId={traceBatchId} onClose={() => setTraceBatchId(null)} />}
     </PageContent>
   )
 }
 
 export function FactoryInventoryPage() {
+  const [search, setSearch] = useState('')
+  const [sortBy, setSortBy] = useState<'date_desc' | 'herb_asc' | 'qty_desc' | 'status_asc'>('date_desc')
+  const [traceBatchId, setTraceBatchId] = useState<string | null>(null)
   const query = useQuery({ queryKey: ['factory', 'inventory'], queryFn: factoryApi.availableBatches })
+  const batches = useMemo(() => {
+    const raw = query.data?.results ?? []
+    const q = search.trim().toLowerCase()
+    const filtered = q
+      ? raw.filter((b) => `${b.herb_name} ${b.batch_id} ${b.botanical_name} ${b.village} ${b.district}`.toLowerCase().includes(q))
+      : [...raw]
+    filtered.sort((a, b) => {
+      if (sortBy === 'herb_asc') return a.herb_name.localeCompare(b.herb_name)
+      if (sortBy === 'qty_desc') return Number(b.available_quantity) - Number(a.available_quantity)
+      if (sortBy === 'status_asc') return a.status.localeCompare(b.status)
+      return b.created_at.localeCompare(a.created_at)
+    })
+    return filtered
+  }, [query.data?.results, search, sortBy])
+
   if (query.isLoading) return <PageContent><LoadingState /></PageContent>
   if (query.error) return <PageContent><ErrorState message={getApiErrorMessage(query.error)} onRetry={() => void query.refetch()} /></PageContent>
-  const batches = query.data?.results ?? []
   return (
     <PageContent>
       <PageHeader eyebrow="Input inventory" title="Available herb batches" description="Inventory currently owned by this Factory and eligible for manufacturing." />
-      <Card title="Available raw material" subtitle={`${query.data?.count ?? 0} batches`}>
+      <Card
+        title="Available raw material"
+        subtitle={`${batches.length} batches`}
+        actions={
+          <div className="toolbar">
+            <label className="search-control"><Search size={14} /><input aria-label="Search inventory" onChange={(e) => setSearch(e.target.value)} placeholder="Search batch, herb, origin…" value={search} /></label>
+            <select aria-label="Sort inventory" className="form-control" onChange={(e) => setSortBy(e.target.value as typeof sortBy)} style={{ width: 'auto' }} value={sortBy}>
+              <option value="date_desc">Newest first</option>
+              <option value="herb_asc">Herb (A-Z)</option>
+              <option value="qty_desc">Highest quantity</option>
+              <option value="status_asc">Status (A-Z)</option>
+            </select>
+          </div>
+        }
+      >
         {batches.length === 0 ? <EmptyState title="No available inputs" message="Received, approved batches with remaining quantity will appear here." /> : (
-          <BatchTable batches={batches} />
+          <BatchTable batches={batches} onTrace={(id) => setTraceBatchId(id)} />
         )}
       </Card>
+      {traceBatchId && <BatchTraceabilityModal batchId={traceBatchId} onClose={() => setTraceBatchId(null)} />}
     </PageContent>
   )
 }
@@ -194,6 +272,10 @@ const manufacturingDefaults: ManufacturingFormValues = {
 export function FactoryManufacturingPage() {
   const { notify } = useToast()
   const queryClient = useQueryClient()
+  const [activeTab, setActiveTab] = useState<'records' | 'create'>('records')
+  const [search, setSearch] = useState('')
+  const [sortBy, setSortBy] = useState<'date_desc' | 'date_asc' | 'name_asc' | 'status_asc'>('date_desc')
+  const [traceBatchId, setTraceBatchId] = useState<string | null>(null)
   const batchesQuery = useQuery({ queryKey: ['factory', 'inventory'], queryFn: factoryApi.availableBatches })
   const recordsQuery = useQuery({ queryKey: ['factory', 'manufacturing'], queryFn: factoryApi.manufacturingRecords })
   const [selected, setSelected] = useState<Record<string, string>>({})
@@ -202,7 +284,20 @@ export function FactoryManufacturingPage() {
     resolver: zodResolver(manufacturingSchema),
     defaultValues: manufacturingDefaults,
   })
-  const records = recordsQuery.data?.results ?? []
+  const records = useMemo(() => {
+    const raw = recordsQuery.data?.results ?? []
+    const q = search.trim().toLowerCase()
+    const filtered = q
+      ? raw.filter((r) => `${r.product_name} ${r.manufacturing_id} ${r.status} ${r.input_batches.map((i) => i.batch_id).join(' ')}`.toLowerCase().includes(q))
+      : [...raw]
+    filtered.sort((a, b) => {
+      if (sortBy === 'date_asc') return a.process_date.localeCompare(b.process_date)
+      if (sortBy === 'name_asc') return a.product_name.localeCompare(b.product_name)
+      if (sortBy === 'status_asc') return a.status.localeCompare(b.status)
+      return b.process_date.localeCompare(a.process_date)
+    })
+    return filtered
+  }, [recordsQuery.data?.results, search, sortBy])
   const batches = batchesQuery.data?.results ?? []
   const selectedBatches = batches.filter((batch) => selected[batch.batch_id])
   const units = [...new Set(selectedBatches.map((batch) => batch.unit))]
@@ -246,6 +341,7 @@ export function FactoryManufacturingPage() {
       setSelected({})
       form.reset(manufacturingDefaults)
       setMessage('')
+      setActiveTab('records')
       notify(variables.draft ? 'Manufacturing draft saved. Stock is not reserved.' : `Manufacturing record ${record.manufacturing_id} completed.`)
     },
     onError: (error) => setMessage(getApiErrorMessage(error)),
@@ -270,8 +366,22 @@ export function FactoryManufacturingPage() {
 
   return (
     <PageContent>
-      <PageHeader eyebrow="Production records" title="Manufacturing" description="Select received, lab-approved inputs and record a planned draft or complete production run." />
-      <div style={{ display: 'grid', gap: 17 }}>
+      <PageHeader
+        eyebrow="Production records"
+        title="Manufacturing"
+        description="Select received, lab-approved inputs and record a planned draft or complete production run."
+        actions={
+          <div className="toolbar">
+            <Button onClick={() => setActiveTab('records')} variant={activeTab === 'records' ? 'primary' : 'secondary'}>
+              Records ({recordsQuery.data?.count ?? 0})
+            </Button>
+            <Button onClick={() => setActiveTab('create')} variant={activeTab === 'create' ? 'primary' : 'secondary'}>
+              <Plus size={14} /> New manufacturing run
+            </Button>
+          </div>
+        }
+      />
+      {activeTab === 'create' ? (
         <Card title="Create manufacturing record" subtitle="Drafts do not reserve inventory; completing a run rechecks and consumes the selected input quantities.">
           <div className="card-body">
             {message && <div style={{ marginBottom: 14 }}><ErrorState message={message} /></div>}
@@ -323,14 +433,31 @@ export function FactoryManufacturingPage() {
             </form>
           </div>
         </Card>
-        <Card title="Manufacturing records" subtitle={`${recordsQuery.data?.count ?? 0} records`}>
+      ) : (
+        <Card
+          title="Manufacturing records"
+          subtitle={`${records.length} records`}
+          actions={
+            <div className="toolbar">
+              <label className="search-control"><Search size={14} /><input aria-label="Search manufacturing records" onChange={(e) => setSearch(e.target.value)} placeholder="Search product, run ID, batch…" value={search} /></label>
+              <select aria-label="Sort manufacturing records" className="form-control" onChange={(e) => setSortBy(e.target.value as typeof sortBy)} style={{ width: 'auto' }} value={sortBy}>
+                <option value="date_desc">Newest first</option>
+                <option value="date_asc">Oldest first</option>
+                <option value="name_asc">Product (A-Z)</option>
+                <option value="status_asc">Status (A-Z)</option>
+              </select>
+            </div>
+          }
+        >
           <ManufacturingTable
-            records={records}
             onAction={(record, complete) => lifecycle.mutate({ id: record.manufacturing_id, complete })}
+            onTrace={(id) => setTraceBatchId(id)}
+            records={records}
             working={lifecycle.isPending ? lifecycle.variables?.id : undefined}
           />
         </Card>
-      </div>
+      )}
+      {traceBatchId && <BatchTraceabilityModal batchId={traceBatchId} onClose={() => setTraceBatchId(null)} />}
     </PageContent>
   )
 }
@@ -344,13 +471,25 @@ function InputBatchSelector({
   selected: Record<string, string>
   setSelected: (value: Record<string, string>) => void
 }) {
+  const [filterText, setFilterText] = useState('')
+  const filteredBatches = useMemo(() => {
+    const q = filterText.trim().toLowerCase()
+    if (!q) return batches
+    return batches.filter((b) => `${b.herb_name} ${b.batch_id} ${b.botanical_name}`.toLowerCase().includes(q))
+  }, [batches, filterText])
+
   if (!batches.length) return <EmptyState title="No eligible input batches" message="Receive a transfer and ensure the batch has approved laboratory results before manufacturing." />
   return (
-    <div className="table-wrap">
-      <table className="data-table">
-        <thead><tr><th>Select</th><th>Batch / herb</th><th>Available quantity</th><th>Quantity used</th></tr></thead>
-        <tbody>
-          {batches.map((batch) => {
+    <div>
+      <label className="search-control" style={{ marginBottom: 10 }}>
+        <Search size={14} />
+        <input aria-label="Search input batches" onChange={(e) => setFilterText(e.target.value)} placeholder="Search input batches by herb or ID…" value={filterText} />
+      </label>
+      <div className="table-wrap">
+        <table className="data-table">
+          <thead><tr><th>Select</th><th>Batch / herb</th><th>Available quantity</th><th>Quantity used</th></tr></thead>
+          <tbody>
+            {filteredBatches.map((batch) => {
             const checked = Boolean(selected[batch.batch_id])
             return (
               <tr key={batch.batch_id}>
@@ -382,6 +521,7 @@ function InputBatchSelector({
         </tbody>
       </table>
     </div>
+    </div>
   )
 }
 
@@ -389,16 +529,18 @@ function ManufacturingTable({
   records,
   onAction,
   working,
+  onTrace,
 }: {
   records: ManufacturingRecord[]
   onAction?: (record: ManufacturingRecord, complete: boolean) => void
   working?: string
+  onTrace?: (batchId: string) => void
 }) {
   if (!records.length) return <EmptyState title="No manufacturing records" message="Create a manufacturing record after receiving eligible raw-material batches." />
   return (
     <div className="table-wrap">
       <table className="data-table">
-        <thead><tr><th>Product / run</th><th>Inputs</th><th>Output</th><th>Process date</th><th>Status</th>{onAction && <th>Actions</th>}</tr></thead>
+        <thead><tr><th>Product / run</th><th>Inputs</th><th>Output</th><th>Process date</th><th>Status</th>{(onAction || onTrace) && <th>Actions</th>}</tr></thead>
         <tbody>
           {records.map((record) => (
             <tr key={record.manufacturing_id}>
@@ -407,17 +549,24 @@ function ManufacturingTable({
               <td>{formatQuantity(record.output_quantity)} {record.unit}</td>
               <td>{formatDate(record.process_date)}</td>
               <td><StatusBadge value={record.status} /></td>
-              {onAction && <td>
-                {record.status === 'PLANNED' ? (
-                  <div className="toolbar">
-                    <Button disabled={working === record.manufacturing_id} onClick={() => onAction(record, true)}>
-                      Complete
+              {(onAction || onTrace) && <td>
+                <div className="toolbar">
+                  {onTrace && record.input_batches[0] && (
+                    <Button onClick={() => onTrace(record.input_batches[0].batch_id)} variant="quiet">
+                      <GitBranch size={12} /> Traceability
                     </Button>
-                    <Button disabled={working === record.manufacturing_id} onClick={() => onAction(record, false)} variant="danger">
-                      Cancel
-                    </Button>
-                  </div>
-                ) : <span className="field-hint">—</span>}
+                  )}
+                  {onAction && record.status === 'PLANNED' && (
+                    <>
+                      <Button disabled={working === record.manufacturing_id} onClick={() => onAction(record, true)}>
+                        Complete
+                      </Button>
+                      <Button disabled={working === record.manufacturing_id} onClick={() => onAction(record, false)} variant="danger">
+                        Cancel
+                      </Button>
+                    </>
+                  )}
+                </div>
               </td>}
             </tr>
           ))}
@@ -465,6 +614,8 @@ export function FactoryProductsPage() {
   const { notify } = useToast()
   const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
+  const [sortBy, setSortBy] = useState<'date_desc' | 'date_asc' | 'name_asc' | 'status_asc'>('date_desc')
+  const [traceBatchId, setTraceBatchId] = useState<string | null>(null)
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null)
   const [showCreate, setShowCreate] = useState(false)
   const [message, setMessage] = useState('')
@@ -477,9 +628,18 @@ export function FactoryProductsPage() {
   })
   const completedRecords = (manufacturingQuery.data?.results ?? []).filter((record) => record.status === 'COMPLETED')
   const selectedRecord = completedRecords.find((record) => record.manufacturing_id === form.watch('manufacturing_id'))
-  const products = useMemo(() => (productQuery.data?.results ?? []).filter((product) => (
-    `${product.product_name} ${product.batch_number} ${product.qr_reference}`.toLowerCase().includes(search.toLowerCase())
-  )), [productQuery.data?.results, search])
+  const products = useMemo(() => {
+    const filtered = (productQuery.data?.results ?? []).filter((product) => (
+      `${product.product_name} ${product.batch_number} ${product.qr_reference}`.toLowerCase().includes(search.toLowerCase())
+    ))
+    filtered.sort((a, b) => {
+      if (sortBy === 'date_asc') return a.manufacture_date.localeCompare(b.manufacture_date)
+      if (sortBy === 'name_asc') return a.product_name.localeCompare(b.product_name)
+      if (sortBy === 'status_asc') return a.status.localeCompare(b.status)
+      return b.manufacture_date.localeCompare(a.manufacture_date)
+    })
+    return filtered
+  }, [productQuery.data?.results, search, sortBy])
 
   const create = useMutation({
     mutationFn: (values: ProductFormValues) => {
@@ -532,14 +692,14 @@ export function FactoryProductsPage() {
         description="Manage finished-product records, view generated QR codes, and share the public verification route."
         actions={
           <>
-            <Button disabled={!products.some((product) => product.qr_code_image)} onClick={printLabels} variant="secondary"><Printer size={14} /> Print QR labels</Button>
+            <Button disabled={products.length === 0} onClick={printLabels} variant="secondary"><Printer size={14} /> Print QR labels</Button>
             <Button onClick={() => setShowCreate((current) => !current)}><Plus size={14} /> Create new product</Button>
           </>
         }
       />
       <div className="stat-grid">
         <StatCard icon={<Package size={16} />} label="Serialized products" value={productQuery.data?.count ?? 0} />
-        <StatCard icon={<QrCode size={16} />} label="Generated QR codes" value={(productQuery.data?.results ?? []).filter((product) => Boolean(product.qr_code_image)).length} />
+        <StatCard icon={<QrCode size={16} />} label="Verification URLs ready" value={(productQuery.data?.results ?? []).filter((product) => Boolean(product.verification_url || product.qr_reference)).length} />
         <StatCard icon={<Factory size={16} />} label="Completed runs" value={completedRecords.length} />
         <StatCard icon={<ClipboardCheck size={16} />} label="Source batches linked" value={(productQuery.data?.results ?? []).reduce((total, product) => total + product.source_batches.length, 0)} />
       </div>
@@ -553,16 +713,21 @@ export function FactoryProductsPage() {
               ) : (
                 <form onSubmit={form.handleSubmit((values) => create.mutate(values))}>
                   <div className="form-grid">
-                    <div className="field span-2">
-                      <label htmlFor="product-manufacturing">Completed manufacturing record</label>
-                      <select id="product-manufacturing" {...form.register('manufacturing_id')}>
-                        <option value="">Select a completed run</option>
-                        {completedRecords.map((record) => (
-                          <option key={record.manufacturing_id} value={record.manufacturing_id}>
-                            {record.product_name} · {record.manufacturing_id} · {formatQuantity(record.output_quantity)} {record.unit}
-                          </option>
-                        ))}
-                      </select>
+                    <div className="span-2">
+                      <SearchableSelect
+                        emptyMessage="No completed manufacturing runs matched."
+                        id="product-manufacturing"
+                        label="Completed manufacturing record"
+                        onChange={(val) => form.setValue('manufacturing_id', val, { shouldValidate: true })}
+                        options={completedRecords.map((record) => ({
+                          value: record.manufacturing_id,
+                          label: `${record.product_name} · ${record.manufacturing_id} · ${formatQuantity(record.output_quantity)} ${record.unit}`,
+                        }))}
+                        placeholder="Select a completed run"
+                        required
+                        searchPlaceholder="Search completed manufacturing runs…"
+                        value={form.watch('manufacturing_id')}
+                      />
                       <FieldError>{form.formState.errors.manufacturing_id?.message}</FieldError>
                     </div>
                     <ProductInput form={form} name="product_name" label="Retail product name" />
@@ -593,8 +758,18 @@ export function FactoryProductsPage() {
       )}
       <Card
         title="Product catalog"
-        subtitle={`${productQuery.data?.count ?? 0} records from your Factory`}
-        actions={<label className="search-control"><Search size={14} /><input aria-label="Search products" onChange={(event) => setSearch(event.target.value)} placeholder="Search product, batch or QR reference…" value={search} /></label>}
+        subtitle={`${products.length} records from your Factory`}
+        actions={
+          <div className="toolbar">
+            <label className="search-control"><Search size={14} /><input aria-label="Search products" onChange={(event) => setSearch(event.target.value)} placeholder="Search product, batch or QR reference…" value={search} /></label>
+            <select aria-label="Sort products" className="form-control" onChange={(e) => setSortBy(e.target.value as typeof sortBy)} style={{ width: 'auto' }} value={sortBy}>
+              <option value="date_desc">Newest first</option>
+              <option value="date_asc">Oldest first</option>
+              <option value="name_asc">Product (A-Z)</option>
+              <option value="status_asc">Status (A-Z)</option>
+            </select>
+          </div>
+        }
       >
         {products.length === 0 ? <EmptyState title="No products found" message={search ? 'Try another search.' : 'Create a product from a completed manufacturing run.'} /> : (
           <div className="table-wrap">
@@ -608,8 +783,17 @@ export function FactoryProductsPage() {
                     <td>{formatQuantity(product.total_quantity)} {product.unit}</td>
                     <td>{formatDate(product.manufacture_date)}</td>
                     <td><StatusBadge value={product.status} /></td>
-                    <td>{product.qr_code_image ? <span className="status-badge status-approved">Generated</span> : <span className="status-badge status-neutral">Unavailable</span>}</td>
-                    <td><Button onClick={() => setSelectedProduct(product)} variant="secondary">View QR <ArrowRight size={12} /></Button></td>
+                    <td>{product.verification_url || product.qr_reference ? <span className="status-badge status-approved">Ready</span> : <span className="status-badge status-neutral">Unavailable</span>}</td>
+                    <td>
+                      <div className="toolbar">
+                        {product.source_batches[0] && (
+                          <Button onClick={() => setTraceBatchId(product.source_batches[0].batch_id)} variant="quiet">
+                            <GitBranch size={12} /> Traceability
+                          </Button>
+                        )}
+                        <Button onClick={() => setSelectedProduct(product)} variant="secondary">View QR <ArrowRight size={12} /></Button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -629,11 +813,12 @@ export function FactoryProductsPage() {
           product={selectedProduct}
         />
       )}
+      {traceBatchId && <BatchTraceabilityModal batchId={traceBatchId} onClose={() => setTraceBatchId(null)} />}
       {printing && (
         <div className="print-sheet">
-          {products.filter((product) => product.qr_code_image).map((product) => (
+          {products.map((product) => (
             <article className="print-label" key={product.product_id}>
-              <img alt={`QR code for ${product.product_name}`} src={product.qr_code_image ?? ''} />
+              <QrCodeView alt={`QR code for ${product.product_name}`} className="" url={getVerificationUrl(product)} />
               <strong>{product.product_name}</strong>
               <span>{product.batch_number}</span>
               <span>{product.qr_reference}</span>
@@ -643,6 +828,12 @@ export function FactoryProductsPage() {
       )}
     </PageContent>
   )
+}
+
+function getVerificationUrl(product: Product) {
+  if (product.verification_url) return product.verification_url
+  const backendBase = (import.meta.env.VITE_API_BASE_URL ?? window.location.origin).replace(/\/$/, '')
+  return `${backendBase}/products/verify/${encodeURIComponent(product.qr_reference)}/`
 }
 
 function ProductQrModal({
@@ -657,7 +848,7 @@ function ProductQrModal({
   const { notify } = useToast()
   const [message, setMessage] = useState('')
   const [regenerating, setRegenerating] = useState(false)
-  const verificationUrl = `${window.location.origin}/verify/${encodeURIComponent(product.qr_reference)}`
+  const verificationUrl = getVerificationUrl(product)
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(verificationUrl)
@@ -668,7 +859,7 @@ function ProductQrModal({
   }
   const download = async () => {
     try {
-      downloadBlob(await productApi.downloadAsset(product.product_id, 'qr'), `${product.batch_number}-qr.png`)
+      await downloadQrPng(verificationUrl, `${product.batch_number}-qr.png`)
     } catch (error) {
       setMessage(getApiErrorMessage(error))
     }
@@ -687,7 +878,7 @@ function ProductQrModal({
   return (
     <Modal description={product.product_name} onClose={onClose} title="Product QR code">
       <div style={{ display: 'grid', justifyItems: 'center', gap: 12 }}>
-        {product.qr_code_image ? <img alt={`QR code for ${product.product_name}`} className="qr-preview" src={product.qr_code_image} /> : <EmptyState title="QR unavailable" message="The backend has not returned a QR image for this product." />}
+        <QrCodeView alt={`QR code for ${product.product_name}`} url={verificationUrl} />
         <StatusBadge value={product.status} />
       </div>
       <div className="divider" />
@@ -698,7 +889,7 @@ function ProductQrModal({
         <KeyValue label="QR reference" value={product.qr_reference} />
       </div>
       <div className="field" style={{ marginTop: 16 }}>
-        <label htmlFor="public-url">Public verification URL</label>
+        <label htmlFor="public-url">Backend verification URL</label>
         <div className="toolbar">
           <input className="form-control" id="public-url" readOnly value={verificationUrl} />
           <Button onClick={() => void copy()} variant="secondary"><Copy size={14} /> Copy</Button>
@@ -706,11 +897,11 @@ function ProductQrModal({
       </div>
       {message && <div style={{ marginTop: 12 }}><ErrorState message={message} /></div>}
       <div className="form-actions">
-        <Button disabled={regenerating} onClick={() => void regenerate()} variant="secondary"><QrCode size={14} /> {regenerating ? 'Regenerating…' : 'Regenerate QR'}</Button>
-        <Button disabled={!product.qr_code_image} onClick={() => void download()}><ArrowDownToLine size={14} /> Download PNG</Button>
+        <Button disabled={regenerating} onClick={() => void regenerate()} variant="secondary"><QrCode size={14} /> {regenerating ? 'Refreshing…' : 'Refresh URL'}</Button>
+        <Button onClick={() => void download()}><ArrowDownToLine size={14} /> Download PNG</Button>
       </div>
       <div className="field-hint" style={{ marginTop: 9 }}>
-        Public verification displays the backend’s approved product and source-batch data. Certificate documents remain private.
+        QR code is generated in the browser for the backend verification page. Certificate documents remain private.
       </div>
     </Modal>
   )
@@ -736,11 +927,11 @@ function ProductInput({
   )
 }
 
-function BatchTable({ batches }: { batches: HerbBatch[] }) {
+function BatchTable({ batches, onTrace }: { batches: HerbBatch[]; onTrace?: (batchId: string) => void }) {
   return (
     <div className="table-wrap">
       <table className="data-table">
-        <thead><tr><th>Batch & herb</th><th>Origin</th><th>Quantity available</th><th>Batch status</th></tr></thead>
+        <thead><tr><th>Batch & herb</th><th>Origin</th><th>Quantity available</th><th>Batch status</th>{onTrace && <th>Action</th>}</tr></thead>
         <tbody>
           {batches.map((batch) => (
             <tr key={batch.batch_id}>
@@ -748,6 +939,13 @@ function BatchTable({ batches }: { batches: HerbBatch[] }) {
               <td>{[batch.village, batch.district, batch.state].filter(Boolean).join(', ')}</td>
               <td>{formatQuantity(batch.available_quantity)} {batch.unit}</td>
               <td><StatusBadge value={batch.status} /></td>
+              {onTrace && (
+                <td>
+                  <Button onClick={() => onTrace(batch.batch_id)} variant="quiet">
+                    <GitBranch size={12} /> Traceability
+                  </Button>
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

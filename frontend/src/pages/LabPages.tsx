@@ -7,11 +7,12 @@ import {
   ClipboardList,
   Download,
   FileCheck2,
+  GitBranch,
   Search,
   ShieldCheck,
   X,
 } from 'lucide-react'
-import { useEffect, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from 'react'
+import { useEffect, useMemo, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { farmerApi } from '../api/farmer'
@@ -19,6 +20,7 @@ import { getApiErrorMessage } from '../api/client'
 import { downloadBlob } from '../api/products'
 import { labApi } from '../api/lab'
 import type { LabMeasurement, LabTest } from '../api/types'
+import { BatchTraceabilityModal, TraceabilityGraph } from '../components/TraceabilityGraph'
 import { Button, Card, EmptyState, ErrorState, LoadingState, PageHeader, Pagination, StatCard, StatusBadge } from '../components/UI'
 import { useToast } from '../components/ToastProvider'
 
@@ -26,7 +28,7 @@ function PageContent({ children }: { children: ReactNode }) {
   return <div className="page-content">{children}</div>
 }
 
-function LabTestTable({ tests, onOpen }: { tests: LabTest[]; onOpen: (test: LabTest) => void }) {
+function LabTestTable({ tests, onOpen, onTrace }: { tests: LabTest[]; onOpen: (test: LabTest) => void; onTrace?: (batchId: string) => void }) {
   if (!tests.length) return <EmptyState title="No test requests found" message="Assigned requests will appear when a participant submits a batch for testing." />
   return (
     <div className="table-wrap">
@@ -40,7 +42,16 @@ function LabTestTable({ tests, onOpen }: { tests: LabTest[]; onOpen: (test: LabT
               <td>{formatDate(test.test_date)}</td>
               <td><StatusBadge value={test.status} /></td>
               <td>{test.certificate_available ? <span className="status-badge status-approved">Available</span> : '—'}</td>
-              <td><Button onClick={() => onOpen(test)} variant="secondary">Process <ArrowRight size={12} /></Button></td>
+              <td>
+                <div className="toolbar">
+                  {onTrace && test.batch_id && (
+                    <Button onClick={() => onTrace(test.batch_id!)} variant="quiet">
+                      <GitBranch size={12} /> Traceability
+                    </Button>
+                  )}
+                  <Button onClick={() => onOpen(test)} variant="secondary">Process <ArrowRight size={12} /></Button>
+                </div>
+              </td>
             </tr>
           ))}
         </tbody>
@@ -65,10 +76,10 @@ export function LabDashboardPage() {
     <PageContent>
       <PageHeader eyebrow="Laboratory workspace" title="Quality testing dashboard" description="Review assigned samples, record assay measurements, and complete laboratory decisions." />
       <div className="stat-grid">
-        <StatCard icon={<ClipboardList size={16} />} label="Pending tests" value={counts?.pending ?? 0} />
-        <StatCard icon={<Beaker size={16} />} label="Under testing" value={counts?.under_testing ?? 0} />
-        <StatCard icon={<CheckCircle2 size={16} />} label="Approved" value={counts?.approved ?? 0} />
-        <StatCard icon={<CircleAlert size={16} />} label="Rejected" value={counts?.rejected ?? 0} />
+        <StatCard icon={<ClipboardList size={16} />} label="Pending tests" to="/lab/requests" value={counts?.pending ?? 0} />
+        <StatCard icon={<Beaker size={16} />} label="Under testing" to="/lab/requests" value={counts?.under_testing ?? 0} />
+        <StatCard icon={<CheckCircle2 size={16} />} label="Approved" to="/lab/history" value={counts?.approved ?? 0} />
+        <StatCard icon={<CircleAlert size={16} />} label="Rejected" to="/lab/history" value={counts?.rejected ?? 0} />
       </div>
       <Card
         title="Assigned test requests"
@@ -84,6 +95,8 @@ export function LabDashboardPage() {
 export function LabRequestsPage({ history = false }: { history?: boolean }) {
   const [params, setParams] = useSearchParams()
   const [search, setSearch] = useState(params.get('search') ?? '')
+  const [traceBatchId, setTraceBatchId] = useState<string | null>(null)
+  const ordering = params.get('ordering') ?? '-created_at'
   const page = Number(params.get('page') ?? '1')
   const query = useQuery({
     queryKey: ['lab', history ? 'history' : 'requests', params.toString()],
@@ -92,17 +105,35 @@ export function LabRequestsPage({ history = false }: { history?: boolean }) {
       : labApi.requests({
         page,
         search: params.get('search') ?? undefined,
-        ordering: params.get('ordering') ?? undefined,
+        ordering,
       }),
   })
   const navigate = useNavigate()
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    setParams(search.trim() ? { search: search.trim(), page: '1' } : {})
+    setParams({
+      ...(search.trim() ? { search: search.trim() } : {}),
+      ordering,
+      page: '1',
+    })
   }
+  const filteredTests = useMemo(() => {
+    const raw = query.data?.results ?? []
+    if (!history) return raw
+    const q = search.trim().toLowerCase()
+    const list = q
+      ? raw.filter((t) => `${t.herb_name ?? ''} ${t.batch_id ?? ''} ${t.test_type} ${t.status}`.toLowerCase().includes(q))
+      : [...raw]
+    list.sort((a, b) => {
+      if (ordering === 'created_at' || ordering === 'test_date') return a.test_date.localeCompare(b.test_date)
+      if (ordering === 'status') return a.status.localeCompare(b.status)
+      return b.test_date.localeCompare(a.test_date)
+    })
+    return list
+  }, [history, ordering, query.data?.results, search])
+
   if (query.isLoading) return <PageContent><LoadingState /></PageContent>
   if (query.error) return <PageContent><ErrorState message={getApiErrorMessage(query.error)} onRetry={() => void query.refetch()} /></PageContent>
-  const tests = query.data?.results ?? []
   return (
     <PageContent>
       <PageHeader
@@ -112,25 +143,44 @@ export function LabRequestsPage({ history = false }: { history?: boolean }) {
       />
       <Card
         title={history ? 'Laboratory test history' : 'Assigned requests'}
-        subtitle={`${query.data?.count ?? 0} records`}
-        actions={!history ? (
+        subtitle={`${history ? filteredTests.length : (query.data?.count ?? 0)} records`}
+        actions={
           <form className="toolbar" onSubmit={submit}>
-            <label className="search-control"><Search size={14} /><input aria-label="Search assigned tests" onChange={(event) => setSearch(event.target.value)} placeholder="Batch ID or herb…" value={search} /></label>
-            <Button type="submit" variant="secondary">Search</Button>
+            <label className="search-control"><Search size={14} /><input aria-label="Search tests" onChange={(event) => setSearch(event.target.value)} placeholder="Batch ID, herb, test type…" value={search} /></label>
+            <select
+              aria-label="Sort tests"
+              className="form-control"
+              onChange={(e) => setParams({
+                ...(search.trim() ? { search: search.trim() } : {}),
+                ordering: e.target.value,
+                page: '1',
+              })}
+              style={{ width: 'auto' }}
+              value={ordering}
+            >
+              <option value="-created_at">Newest first</option>
+              <option value="created_at">Oldest first</option>
+              <option value="status">Status (A-Z)</option>
+              <option value="test_date">Test date (oldest)</option>
+              <option value="-test_date">Test date (newest)</option>
+            </select>
+            {!history && <Button type="submit" variant="secondary">Search</Button>}
           </form>
-        ) : null}
+        }
       >
-        <LabTestTable tests={tests} onOpen={(test) => navigate(`/lab/tests/${test.test_id}`)} />
+        <LabTestTable onOpen={(test) => navigate(`/lab/tests/${test.test_id}`)} onTrace={(id) => setTraceBatchId(id)} tests={filteredTests} />
         <Pagination
           count={query.data?.count ?? 0}
           disabled={query.isFetching}
           onChange={(nextPage) => setParams({
             ...(params.get('search') ? { search: params.get('search')! } : {}),
+            ordering,
             page: String(nextPage),
           })}
           page={page}
         />
       </Card>
+      {traceBatchId && <BatchTraceabilityModal batchId={traceBatchId} onClose={() => setTraceBatchId(null)} />}
     </PageContent>
   )
 }
@@ -211,6 +261,10 @@ export function LabTestDetailPage() {
   const saveResult = useMutation({
     mutationFn: () => {
       if (!test) throw new Error('Test request not found.')
+      const partialRow = measurements.find((item) => Boolean(item.analyte.trim()) !== Boolean(item.result_value.trim()))
+      if (partialRow) {
+        throw new Error('Each assay measurement row must include both Analyte and Observed result.')
+      }
       const cleanMeasurements: LabMeasurement[] = measurements
         .filter((item) => item.analyte.trim() && item.result_value.trim())
         .map((item) => ({
@@ -295,6 +349,13 @@ export function LabTestDetailPage() {
               </div>
             )}
           </Card>
+          {batch && batchHistory.data?.history && (
+            <Card title="Traceability graph & stage details" subtitle="Click any stage node to inspect full details and lab reports">
+              <div className="card-body">
+                <TraceabilityGraph batch={batch} history={batchHistory.data.history} />
+              </div>
+            </Card>
+          )}
         </div>
         <Card title="Test result" subtitle="Submit real observations and optional structured measurements.">
           <div className="card-body">
@@ -385,7 +446,6 @@ export function LabTestDetailPage() {
                   <input accept=".pdf,.jpg,.jpeg,.png" id="test-certificate" onChange={(event) => setCertificate(event.target.files?.[0])} style={{ display: 'none' }} type="file" />
                 </div>
                 {message && <ErrorState message={message} />}
-                {saveResult.error && <ErrorState message={getApiErrorMessage(saveResult.error)} />}
                 <Button className="button-full" disabled={saveResult.isPending} type="submit">
                   {saveResult.isPending ? 'Saving results…' : 'Save test results'} <ArrowRight size={14} />
                 </Button>
@@ -396,17 +456,26 @@ export function LabTestDetailPage() {
             )}
             {['PENDING', 'UNDER_TESTING'].includes(test.status) && (
               <div className="form-actions" style={{ justifyContent: 'space-between' }}>
-                <Button disabled={decision.isPending} onClick={() => decision.mutate(false)} variant="danger"><X size={14} /> Reject batch</Button>
+                <Button disabled={decision.isPending} onClick={() => {
+                  if (!remarks.trim()) {
+                    setMessage('Enter remarks explaining the rejection reason before rejecting the batch.')
+                    return
+                  }
+                  setMessage('')
+                  decision.mutate(false)
+                }} variant="danger"><X size={14} /> Reject batch</Button>
                 {test.status === 'UNDER_TESTING' && (
-                  <Button disabled={decision.isPending || !hasSavedResults} onClick={() => decision.mutate(true)}>
+                  <Button disabled={decision.isPending || !hasSavedResults} onClick={() => {
+                    setMessage('')
+                    decision.mutate(true)
+                  }}>
                     {decision.isPending ? 'Submitting…' : 'Approve test results'} <ShieldCheck size={14} />
                   </Button>
                 )}
               </div>
             )}
             {test.status === 'APPROVED' && <div className="alert alert-success"><ShieldCheck size={16} />This test is approved. Measurements are visible in public verification; the certificate file remains private.</div>}
-            {message && <div style={{ marginTop: 12 }}><ErrorState message={message} /></div>}
-            {decision.error && <div style={{ marginTop: 12 }}><ErrorState message={getApiErrorMessage(decision.error)} /></div>}
+            {!canProcess && message && <div style={{ marginTop: 12 }}><ErrorState message={message} /></div>}
           </div>
         </Card>
       </div>

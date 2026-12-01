@@ -116,6 +116,53 @@
         </div>
       </section>
     {% endif %}
+
+    {% if pending_profile_edits %}
+      <section class="card mt-3">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <span>Pending PROFILE_EDIT requests</span>
+          <span class="status-badge status-pending">{{ pending_profile_edits|length }} pending</span>
+        </div>
+        <div class="card-body">
+          {% for req in pending_profile_edits %}
+            <div class="border rounded p-3 mb-2">
+              <div class="small text-muted mb-2">Requested {{ req.created_at|date:"M j, Y, H:i" }}</div>
+              <div class="row g-2 mb-2">
+                <div class="col-md-6"><strong>Previous:</strong> {% for k, v in req.previous_data.items %}{{ k }}={{ v|default:"—" }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>
+                <div class="col-md-6"><strong>Proposed:</strong> {% for k, v in req.proposed_data.items %}{{ k }}={{ v|default:"—" }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>
+              </div>
+              <form method="post" action="{% url 'admin_profile_edit_action' req.request_id %}" class="d-flex gap-2">
+                {% csrf_token %}
+                <input type="text" name="note" class="form-control form-control-sm" placeholder="Optional review note">
+                <button class="btn btn-sm btn-primary" type="submit" name="action" value="approve">Approve</button>
+                <button class="btn btn-sm btn-outline-danger" type="submit" name="action" value="reject">Reject</button>
+              </form>
+            </div>
+          {% endfor %}
+        </div>
+      </section>
+    {% endif %}
+
+    {% if recent_logs %}
+      <section class="card mt-3">
+        <div class="card-header">Recent user activity</div>
+        <div class="table-responsive">
+          <table class="table">
+            <thead><tr><th>Action</th><th>Entity</th><th>Description</th><th>Time</th></tr></thead>
+            <tbody>
+              {% for log in recent_logs %}
+                <tr>
+                  <td><code>{{ log.action }}</code></td>
+                  <td>{{ log.entity_type }}</td>
+                  <td>{{ log.description }}</td>
+                  <td>{{ log.created_at|date:"M j, Y, H:i" }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

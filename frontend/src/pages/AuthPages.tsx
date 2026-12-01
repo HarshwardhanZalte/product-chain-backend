@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
+import axios from 'axios'
 import {
   ArrowLeft,
   ArrowRight,
@@ -42,7 +43,10 @@ type LoginValues = z.infer<typeof loginSchema>
 const registrationSchema = z.object({
   name: z.string().trim().min(2, 'Enter your full name.'),
   email: z.string().email('Enter a valid email address.'),
-  phone_number: z.string().max(20, 'Use 20 characters or fewer.'),
+  phone_number: z.string().trim().max(20, 'Use 20 characters or fewer.').refine(
+    (val) => !val || /^[+\d][\d\s\-()]{6,19}$/.test(val),
+    'Enter a valid phone number.',
+  ),
   password: z.string().min(8, 'Use at least 8 characters.'),
   confirm_password: z.string().min(8, 'Confirm your password.'),
   role: z.enum(['FARMER', 'COLLECTOR', 'LAB', 'FACTORY']),
@@ -132,6 +136,11 @@ export function LoginPage() {
     setMessage('')
     try {
       const user = await login(values.email.trim(), values.password)
+      // Bug #4 fix: if the user's email is not yet verified, go to OTP page
+      if (!user.is_email_verified) {
+        navigate(`/verify?email=${encodeURIComponent(values.email.trim().toLowerCase())}`, { replace: true })
+        return
+      }
       const status = await authApi.onboarding()
       navigate(nextRoute(status, user.role), { replace: true })
     } catch (error) {
@@ -192,6 +201,12 @@ export function RegisterPage() {
       await authApi.register(values)
       navigate(`/verify?email=${encodeURIComponent(values.email.trim().toLowerCase())}`)
     } catch (error) {
+      // Bug #2 fix: if the request timed out the user may have been created.
+      // Redirect to OTP page so they can verify rather than showing a dead error.
+      if (axios.isAxiosError(error) && error.code === 'ECONNABORTED') {
+        navigate(`/verify?email=${encodeURIComponent(values.email.trim().toLowerCase())}&registered=1`)
+        return
+      }
       setMessage(getApiErrorMessage(error))
     } finally {
       setWorking(false)
@@ -442,7 +457,6 @@ const profileFields: Record<Exclude<Role, 'ADMIN'>, Array<{
 }>> = {
   FARMER: [
     { name: 'farmer_name', label: 'Farmer name', required: true },
-    { name: 'phone_number', label: 'Phone number', required: true },
     { name: 'address', label: 'Farm address', required: true },
     { name: 'village', label: 'Village', required: true },
     { name: 'district', label: 'District', required: true },
@@ -453,20 +467,17 @@ const profileFields: Record<Exclude<Role, 'ADMIN'>, Array<{
   ],
   COLLECTOR: [
     { name: 'collector_name', label: 'Collector name', required: true },
-    { name: 'phone_number', label: 'Phone number', required: true },
     { name: 'address', label: 'Collection office address', required: true },
   ],
   LAB: [
     { name: 'laboratory_name', label: 'Laboratory name', required: true },
     { name: 'registration_number', label: 'Lab registration number', required: true },
     { name: 'address', label: 'Laboratory address', required: true },
-    { name: 'contact_number', label: 'Contact number', required: true },
   ],
   FACTORY: [
     { name: 'factory_name', label: 'Factory name', required: true },
     { name: 'registration_number', label: 'Factory registration number', required: true },
     { name: 'address', label: 'Factory address', required: true },
-    { name: 'contact_number', label: 'Contact number', required: true },
   ],
 }
 
@@ -505,6 +516,10 @@ export function OnboardingPage() {
         if (required && !value) throw new Error(`${name.replaceAll('_', ' ')} is required.`)
         if (value) data[name] = value
       })
+      if (user?.phone_number) {
+        if (role === 'FARMER' || role === 'COLLECTOR') data.phone_number = user.phone_number
+        if (role === 'LAB' || role === 'FACTORY') data.contact_number = user.phone_number
+      }
       await profileApi.update(role, data)
       await queryClient.invalidateQueries({ queryKey: ['auth', 'onboarding'] })
       navigate('/pending', { replace: true })

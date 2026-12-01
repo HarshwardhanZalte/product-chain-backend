@@ -4,6 +4,7 @@ import type {
   DashboardCounts,
   FieldEvidence,
   HerbBatch,
+  LabMeasurement,
 } from './types'
 
 export type BatchInput = Pick<
@@ -45,16 +46,58 @@ export interface FarmerProfile {
   verification_status: string
 }
 
+export interface BatchHistoryEvent {
+  event_type: string
+  event_id: string
+  status: string
+  occurred_at: string
+  herb_name?: string
+  botanical_name?: string
+  quantity?: string
+  available_quantity?: string
+  unit?: string
+  farmer_name?: string
+  origin?: string
+  collection_date?: string
+  gacp_attested?: boolean
+  from?: string
+  from_role?: string
+  to?: string
+  to_role?: string
+  transfer_location?: string
+  transfer_date?: string
+  remarks?: string
+  laboratory?: string
+  test_type?: string
+  test_date?: string
+  test_result?: string
+  result_summary?: string
+  certificate_available?: boolean
+  measurements?: LabMeasurement[]
+  product_name?: string
+  process_date?: string
+  process_description?: string
+  output_quantity?: string
+  facility_line?: string
+  factory_name?: string
+  quantity_used?: string
+  product_type?: string
+  batch_number?: string
+  manufacture_date?: string
+  total_quantity?: string
+  qr_reference?: string
+}
+
 export interface BatchHistory {
   batch: HerbBatch
-  history: Array<Record<string, string>>
+  history: BatchHistoryEvent[]
 }
 
 export const farmerApi = {
   dashboard: async () => (
     await api.get<DashboardCounts>('/api/farmers/dashboard/')
   ).data,
-  batches: async (params?: { search?: string; status?: string; page?: number }) => (
+  batches: async (params?: { search?: string; status?: string; ordering?: string; page?: number }) => (
     await api.get<ApiPage<HerbBatch>>('/api/farmers/batches/', { params })
   ).data,
   batch: async (batchId: string) => (

@@ -1,0 +1,54 @@
+{% extends "admin_panel/base.html" %}
+{% block title %}Lab Test {{ test.test_id }}{% endblock %}
+{% block content %}
+<div class="page-heading d-flex justify-content-between align-items-start flex-wrap gap-2">
+  <div>
+    <h1>Laboratory Test Report</h1>
+    <p>{{ test.test_type }} · Batch {{ test.batch.batch_id }} ({{ test.batch.herb_name }})</p>
+  </div>
+  <a class="btn btn-outline-secondary btn-sm" href="{% url 'admin_lab_tests' %}">Back to lab tests</a>
+</div>
+
+<div class="card mb-4">
+  <div class="card-header">Test Summary</div>
+  <div class="card-body">
+    <dl class="row mb-0">
+      <dt class="col-sm-3">Test ID</dt><dd class="col-sm-9"><code>{{ test.test_id }}</code></dd>
+      <dt class="col-sm-3">Batch</dt><dd class="col-sm-9"><a href="{% url 'admin_batch_detail' test.batch.batch_id %}">{{ test.batch.batch_id }} — {{ test.batch.herb_name }}</a></dd>
+      <dt class="col-sm-3">Laboratory</dt><dd class="col-sm-9">{{ test.laboratory.laboratory_name }} ({{ test.laboratory.registration_number }})</dd>
+      <dt class="col-sm-3">Submitted By</dt><dd class="col-sm-9">{{ test.submitted_by.name }} ({{ test.submitted_by.email }})</dd>
+      <dt class="col-sm-3">Reviewed By</dt><dd class="col-sm-9">{% if test.reviewed_by %}{{ test.reviewed_by.name }} ({{ test.reviewed_by.email }}){% else %}—{% endif %}</dd>
+      <dt class="col-sm-3">Test Type &amp; Date</dt><dd class="col-sm-9">{{ test.test_type }} · {{ test.test_date }}</dd>
+      <dt class="col-sm-3">Status</dt><dd class="col-sm-9"><span class="status-badge status-neutral">{{ test.status }}</span></dd>
+      <dt class="col-sm-3">Observed Result</dt><dd class="col-sm-9">{{ test.test_result|default:"—" }}</dd>
+      <dt class="col-sm-3">Result Summary</dt><dd class="col-sm-9">{{ test.result_summary|default:"—" }}</dd>
+      <dt class="col-sm-3">Remarks</dt><dd class="col-sm-9">{{ test.remarks|default:"—" }}</dd>
+      <dt class="col-sm-3">Certificate</dt><dd class="col-sm-9">{% if test.certificate_file %}<a href="{{ test.certificate_file.url }}" target="_blank">Download certificate</a>{% else %}Not uploaded{% endif %}</dd>
+    </dl>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">Assay Measurements ({{ test.measurements.count }})</div>
+  <div class="table-responsive">
+    <table class="table">
+      <thead><tr><th>Analyte</th><th>Method</th><th>Observed Result</th><th>Numeric</th><th>Unit</th><th>Threshold</th><th>Verdict</th></tr></thead>
+      <tbody>
+        {% for m in test.measurements.all %}
+        <tr>
+          <td>{{ m.analyte }}</td>
+          <td>{{ m.method|default:"—" }}</td>
+          <td>{{ m.result_value }}</td>
+          <td>{{ m.numeric_value|default:"—" }}</td>
+          <td>{{ m.unit|default:"—" }}</td>
+          <td>{{ m.threshold|default:"—" }}</td>
+          <td><span class="status-badge status-neutral">{{ m.verdict }}</span></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="text-muted">No structured assay measurements recorded.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

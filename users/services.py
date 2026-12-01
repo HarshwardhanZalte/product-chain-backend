@@ -32,27 +32,67 @@ def log_activity(user, action, entity_type, entity_id, description='', ip_addres
 
 @transaction.atomic
 def update_profile_for_review(serializer, user):
-    profile = serializer.instance
-    has_changes = any(
-        getattr(profile, field_name) != value
-        for field_name, value in serializer.validated_data.items()
-    )
-    requires_review = (
-        has_changes
-        and profile.verification_status in ('VERIFIED', 'REJECTED')
-    )
-    if not requires_review:
-        return serializer.save()
+    from .models import ProfileEditRequest
 
-    profile = serializer.save(verification_status='PENDING')
-    log_activity(
-        user,
-        'BUSINESS_PROFILE_UPDATED_REQUIRES_REVIEW',
-        profile.__class__.__name__,
-        profile.pk,
-        'Profile details changed; administrator review is required.',
-    )
-    return profile
+    profile = serializer.instance
+    changed_fields = {
+        field_name: value
+        for field_name, value in serializer.validated_data.items()
+        if getattr(profile, field_name) != value
+    }
+    if not changed_fields:
+        return profile
+
+    if profile.verification_status == 'VERIFIED':
+        # Keep the verified profile active so the user is NOT blocked from performing actions.
+        # Queue the proposed changes as a PROFILE_EDIT request for admin approval.
+        previous_data = {
+            field_name: (
+                str(getattr(profile, field_name))
+                if getattr(profile, field_name) is not None
+                else ''
+            )
+            for field_name in changed_fields
+        }
+        proposed_data = {
+            field_name: (str(value) if value is not None else '')
+            for field_name, value in changed_fields.items()
+        }
+        ProfileEditRequest.objects.filter(
+            user=user,
+            status=ProfileEditRequest.Status.PENDING,
+        ).update(
+            status=ProfileEditRequest.Status.REJECTED,
+            review_note='Superseded by a newer profile edit request.',
+        )
+        edit_request = ProfileEditRequest.objects.create(
+            user=user,
+            profile_type=profile.__class__.__name__,
+            profile_id=str(profile.pk),
+            previous_data=previous_data,
+            proposed_data=proposed_data,
+        )
+        log_activity(
+            user,
+            'PROFILE_EDIT',
+            'ProfileEditRequest',
+            edit_request.request_id,
+            f'PROFILE_EDIT requested by {user.email} ({", ".join(changed_fields.keys())}).',
+        )
+        return profile
+
+    if profile.verification_status == 'REJECTED':
+        profile = serializer.save(verification_status='PENDING')
+        log_activity(
+            user,
+            'PROFILE_EDIT',
+            profile.__class__.__name__,
+            profile.pk,
+            'Rejected profile updated; administrator review is required.',
+        )
+        return profile
+
+    return serializer.save()
 
 
 @transaction.atomic
