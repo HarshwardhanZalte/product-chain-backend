@@ -219,7 +219,18 @@ class LoginView(APIView):
         if not user.is_active:
             return Response({'detail': 'Account is inactive.'}, status=403)
         if not user.is_email_verified:
-            return Response({'detail': 'Email verification is required.'}, status=403)
+            try:
+                create_otp(user, EmailOTP.Purpose.VERIFY_EMAIL)
+            except EmailDeliveryError:
+                logger.warning('Could not auto-send verification OTP on login for %s', user.email)
+            return Response(
+                {
+                    'detail': 'Email verification is required.',
+                    'email_verification_required': True,
+                    'email': user.email,
+                },
+                status=403,
+            )
         if user.role == User.Role.ADMIN or user.is_staff:
             return Response({'detail': 'Administrators must use the session admin login.'}, status=403)
         log_activity(request, 'USER_LOGIN', 'User', user.user_id)
