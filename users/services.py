@@ -1,6 +1,10 @@
+import json
 import logging
+import os
 import secrets
 import smtplib
+import urllib.error
+import urllib.request
 from hmac import compare_digest
 
 from django.conf import settings
@@ -125,16 +129,40 @@ def create_otp(user, purpose):
         expires_at=expires_at,
         resend_available_at=resend_at,
     )
+    subject = 'Your verification code'
+    body = f'Your OTP is {otp}. It expires in {settings.OTP_EXPIRY_MINUTES} minutes.'
+    resend_api_key = os.getenv('RESEND_API_KEY', '').strip()
+
     try:
-        sent_count = send_mail(
-            'Your verification code',
-            f'Your OTP is {otp}. It expires in {settings.OTP_EXPIRY_MINUTES} minutes.',
-            settings.DEFAULT_FROM_EMAIL,
-            [user.email],
-            fail_silently=False,
-        )
-        if sent_count != 1:
-            raise EmailDeliveryError('The OTP email backend did not confirm delivery.')
+        if resend_api_key:
+            payload = json.dumps({
+                'from': settings.DEFAULT_FROM_EMAIL,
+                'to': [user.email],
+                'subject': subject,
+                'text': body,
+            }).encode('utf-8')
+            req = urllib.request.Request(
+                'https://api.resend.com/emails',
+                data=payload,
+                headers={
+                    'Authorization': f'Bearer {resend_api_key}',
+                    'Content-Type': 'application/json',
+                },
+                method='POST',
+            )
+            with urllib.request.urlopen(req, timeout=getattr(settings, 'EMAIL_TIMEOUT', 8)) as resp:
+                if resp.status >= 400:
+                    raise EmailDeliveryError('Resend API rejected the OTP email.')
+        else:
+            sent_count = send_mail(
+                subject,
+                body,
+                settings.DEFAULT_FROM_EMAIL,
+                [user.email],
+                fail_silently=False,
+            )
+            if sent_count != 1:
+                raise EmailDeliveryError('The OTP email backend did not confirm delivery.')
     except EmailDeliveryError:
         raise
     except Exception as exc:
