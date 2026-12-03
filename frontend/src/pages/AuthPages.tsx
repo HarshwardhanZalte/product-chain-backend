@@ -144,6 +144,14 @@ export function LoginPage() {
       const status = await authApi.onboarding()
       navigate(nextRoute(status, user.role), { replace: true })
     } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 403) {
+        const data = error.response.data as { detail?: string; email_verification_required?: boolean; email?: string } | undefined
+        if (data?.email_verification_required || data?.detail === 'Email verification is required.') {
+          const targetEmail = (data.email || values.email).trim().toLowerCase()
+          navigate(`/verify?email=${encodeURIComponent(targetEmail)}`, { replace: true })
+          return
+        }
+      }
       setMessage(getApiErrorMessage(error))
     } finally {
       setWorking(false)
