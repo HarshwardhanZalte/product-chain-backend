@@ -1,2 +1,29 @@
-{% extends "admin_panel/base.html" %}{% block content %}<h1 class="h3">Activity and Audit Logs</h1>
-<table class="table table-striped bg-white"><thead><tr><th>Time</th><th>User</th><th>Action</th><th>Entity</th><th>Description</th></tr></thead><tbody>{% for item in page_obj %}<tr><td>{{ item.created_at }}</td><td>{{ item.user.email|default:"System" }}</td><td>{{ item.action }}</td><td>{{ item.entity_type }} {{ item.entity_id }}</td><td>{{ item.description }}</td></tr>{% endfor %}</tbody></table>{% include "admin_panel/pagination.html" %}{% endblock %}
+{% extends "admin_panel/base.html" %}
+{% block title %}Activity Logs | Herb Traceability{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <h1>Activity and Audit Logs</h1>
+  <p>System-wide audit trail of user, profile, lab, and supply-chain actions.</p>
+</div>
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-striped">
+      <thead><tr><th>Time</th><th>User</th><th>Action</th><th>Entity</th><th>Description</th></tr></thead>
+      <tbody>
+        {% for item in page_obj %}
+        <tr>
+          <td>{{ item.created_at|date:"M d, Y H:i" }}</td>
+          <td>{{ item.user.email|default:"System" }}</td>
+          <td><code>{{ item.action }}</code></td>
+          <td>{{ item.entity_type }} {{ item.entity_id }}</td>
+          <td>{{ item.description }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="text-muted">No activity logs recorded.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% include "admin_panel/pagination.html" %}
+{% endblock %}

@@ -178,9 +178,6 @@ export function LoginPage() {
       <div className="auth-footer">
         New to Product Chain? <Link to="/register">Create an account</Link>
       </div>
-      <div className="auth-footer" style={{ marginTop: 13 }}>
-        Administrator? <a href={`${import.meta.env.VITE_API_BASE_URL ?? ''}/panel/login/`}>Open the secure admin panel</a>
-      </div>
     </AuthFrame>
   )
 }
