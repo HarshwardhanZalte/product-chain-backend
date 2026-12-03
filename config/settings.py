@@ -234,9 +234,6 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
-STATICFILES_DIRS = [
-    path for path in (BASE_DIR / 'staticfiles_frontend',) if path.exists()
-]
 
 
 # Email

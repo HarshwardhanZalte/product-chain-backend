@@ -15,8 +15,7 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
-from django.urls import path, include, re_path
-from django.views.generic import TemplateView
+from django.urls import path, include
 
 from drf_spectacular.views import (
     SpectacularAPIView,
@@ -85,10 +84,4 @@ urlpatterns = [
         PublicProductVerificationHTMLView.as_view(),
         name='product-verify-html',
     ),
-
-    # Bug #1: SPA catch-all — serve React index.html for all other frontend routes.
-    # This must be LAST so it doesn't swallow API or admin routes.
-    re_path(r'^(?!api/|admin/|panel/|static/|upload/|health/).*$',
-            TemplateView.as_view(template_name='index.html'),
-            name='spa-index'),
 ]
