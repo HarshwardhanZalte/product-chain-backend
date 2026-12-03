@@ -1,2 +1,29 @@
-{% extends "admin_panel/base.html" %}{% block content %}<h1 class="h3">Products</h1>
-<table class="table table-striped bg-white"><thead><tr><th>Name</th><th>Batch number</th><th>Manufacturer</th><th>Status</th><th></th></tr></thead><tbody>{% for item in page_obj %}<tr><td>{{ item.product_name }}</td><td>{{ item.batch_number }}</td><td>{{ item.manufacturer.factory_name }}</td><td>{{ item.status }}</td><td><a class="btn btn-sm btn-outline-primary" href="{% url 'admin_product_detail' item.product_id %}">Details</a></td></tr>{% endfor %}</tbody></table>{% include "admin_panel/pagination.html" %}{% endblock %}
+{% extends "admin_panel/base.html" %}
+{% block title %}Products | Herb Traceability{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <h1>Products</h1>
+  <p>Review manufactured retail products and verification details.</p>
+</div>
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-striped">
+      <thead><tr><th>Name</th><th>Batch number</th><th>Manufacturer</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+        {% for item in page_obj %}
+        <tr>
+          <td>{{ item.product_name }}</td>
+          <td>{{ item.batch_number }}</td>
+          <td>{{ item.manufacturer.factory_name }}</td>
+          <td><span class="status-badge status-neutral">{{ item.status }}</span></td>
+          <td><a class="btn btn-sm btn-outline-primary" href="{% url 'admin_product_detail' item.product_id %}">Details</a></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="text-muted">No products found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% include "admin_panel/pagination.html" %}
+{% endblock %}

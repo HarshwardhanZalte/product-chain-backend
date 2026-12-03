@@ -1,5 +1,33 @@
-{% extends "admin_panel/base.html" %}{% block content %}<h1 class="h3">Herb Batches</h1>
-<form class="row g-2 mb-3"><div class="col"><input class="form-control" name="q" value="{{ request.GET.q }}" placeholder="Batch ID or herb"></div><div class="col-auto"><button class="btn btn-primary">Search</button></div></form>
-<table class="table table-striped bg-white"><thead><tr><th>Batch ID</th><th>Herb</th><th>Farmer</th><th>Status</th><th></th></tr></thead><tbody>
-{% for item in page_obj %}<tr><td>{{ item.batch_id }}</td><td>{{ item.herb_name }}</td><td>{{ item.farmer.farmer_name }}</td><td><span class="badge bg-info">{{ item.status }}</span></td><td><a href="{% url 'admin_batch_detail' item.batch_id %}" class="btn btn-sm btn-outline-primary">Details</a></td></tr>{% endfor %}
-</tbody></table>{% include "admin_panel/pagination.html" %}{% endblock %}
+{% extends "admin_panel/base.html" %}
+{% block title %}Herb Batches | Herb Traceability{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <h1>Herb Batches</h1>
+  <p>Inspect registered herb batches, current owners, and status.</p>
+</div>
+<form class="row g-2 mb-3">
+  <div class="col-12 col-sm"><input class="form-control" name="q" value="{{ request.GET.q }}" placeholder="Batch ID or herb"></div>
+  <div class="col-12 col-sm-auto d-grid"><button class="btn btn-primary">Search</button></div>
+</form>
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-striped">
+      <thead><tr><th>Batch ID</th><th>Herb</th><th>Farmer</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+        {% for item in page_obj %}
+        <tr>
+          <td><code>{{ item.batch_id }}</code></td>
+          <td>{{ item.herb_name }}</td>
+          <td>{{ item.farmer.farmer_name }}</td>
+          <td><span class="status-badge status-neutral">{{ item.status }}</span></td>
+          <td><a href="{% url 'admin_batch_detail' item.batch_id %}" class="btn btn-sm btn-outline-primary">Details</a></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="text-muted">No herb batches found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% include "admin_panel/pagination.html" %}
+{% endblock %}
