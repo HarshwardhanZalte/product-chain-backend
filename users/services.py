@@ -1,3 +1,4 @@
+import logging
 import secrets
 import smtplib
 from hmac import compare_digest
@@ -11,6 +12,7 @@ from .models import EmailOTP
 
 
 DEFAULT_OTP = '098765'
+logger = logging.getLogger(__name__)
 
 
 class EmailDeliveryError(Exception):
@@ -133,7 +135,10 @@ def create_otp(user, purpose):
         )
         if sent_count != 1:
             raise EmailDeliveryError('The OTP email backend did not confirm delivery.')
-    except (OSError, smtplib.SMTPException) as exc:
+    except EmailDeliveryError:
+        raise
+    except Exception as exc:
+        logger.exception('Email delivery failed for user %s', user.email)
         raise EmailDeliveryError('Unable to deliver the OTP email.') from exc
     return record, True
 
