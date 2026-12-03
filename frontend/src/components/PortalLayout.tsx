@@ -9,13 +9,16 @@ import {
   Grid2X2,
   Leaf,
   LogOut,
+  Menu,
   PackageCheck,
   PackageSearch,
   QrCode,
   Settings,
   Truck,
   UserRound,
+  X,
 } from 'lucide-react'
+import { useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth, roleHome } from '../auth/AuthProvider'
 import { Button } from './UI'
@@ -66,6 +69,7 @@ const roleTitles: Record<string, string> = {
 export function PortalLayout() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   if (!user) return null
   const items = navigation[user.role] ?? []
   const shortName = user.name
@@ -119,6 +123,14 @@ export function PortalLayout() {
       <main className="portal-main">
         <header className="topbar">
           <div className="topbar-user">
+            <button
+              aria-label="Open navigation menu"
+              className="mobile-menu-btn"
+              onClick={() => setMobileMenuOpen(true)}
+              type="button"
+            >
+              <Menu size={20} />
+            </button>
             <span className="brand-mark"><Leaf size={18} /></span>
             <div>
               <strong style={{ color: 'var(--forest)', fontSize: 12 }}>{roleTitles[user.role]}</strong>
@@ -135,9 +147,56 @@ export function PortalLayout() {
             <span className="user-avatar" aria-label={`Signed in as ${user.name}`}>{shortName}</span>
           </div>
         </header>
+        {mobileMenuOpen && (
+          <div
+            className="mobile-drawer-backdrop"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setMobileMenuOpen(false)
+            }}
+          >
+            <aside className="mobile-drawer" aria-label="Mobile full navigation">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
+                <NavLink className="sidebar-brand" onClick={() => setMobileMenuOpen(false)} style={{ marginBottom: 0 }} to={roleHome(user.role)}>
+                  <span className="brand-mark"><Leaf size={20} /></span>
+                  <span>
+                    <strong>Product Chain</strong>
+                    <small>{roleTitles[user.role]}</small>
+                  </span>
+                </NavLink>
+                <button aria-label="Close navigation menu" className="mobile-menu-btn" onClick={() => setMobileMenuOpen(false)} type="button">
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="side-section">Workspace</div>
+              <nav className="side-nav">
+                {items.map(({ label, to, icon: Icon }) => (
+                  <NavLink
+                    className={({ isActive }) => `side-link ${isActive ? 'active' : ''}`}
+                    end={to === roleHome(user.role)}
+                    key={to}
+                    onClick={() => setMobileMenuOpen(false)}
+                    to={to}
+                  >
+                    <Icon size={16} strokeWidth={1.8} />
+                    <span>{label}</span>
+                  </NavLink>
+                ))}
+              </nav>
+              <div className="sidebar-bottom" style={{ marginTop: 24 }}>
+                <div className="sidebar-note">
+                  <strong>{user.name}</strong>
+                  <span>{user.email}</span>
+                </div>
+                <Button className="button-full" onClick={() => { setMobileMenuOpen(false); void signOut() }} variant="quiet">
+                  <LogOut size={15} /> Sign out
+                </Button>
+              </div>
+            </aside>
+          </div>
+        )}
         <Outlet />
         <nav className="mobile-nav" aria-label="Mobile navigation">
-          {items.slice(0, 4).map(({ label, to, icon: Icon }) => (
+          {items.map(({ label, to, icon: Icon }) => (
             <NavLink
               className={({ isActive }) => (isActive ? 'active' : '')}
               end={to === roleHome(user.role)}
@@ -145,7 +204,16 @@ export function PortalLayout() {
               to={to}
             >
               <Icon strokeWidth={1.8} />
-              <span>{label.replace('Account Profile', 'Profile').replace('Incoming Transfers', 'Incoming')}</span>
+              <span>
+                {label
+                  .replace('Account Profile', 'Profile')
+                  .replace('Incoming Transfers', 'Incoming')
+                  .replace('Incoming Batches', 'Incoming')
+                  .replace('Available Batches', 'Batches')
+                  .replace('Factory Transfers', 'Factory')
+                  .replace('Products & QR Codes', 'Products')
+                  .replace('Input Inventory', 'Inventory')}
+              </span>
             </NavLink>
           ))}
         </nav>
