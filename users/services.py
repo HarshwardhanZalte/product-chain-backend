@@ -147,12 +147,18 @@ def create_otp(user, purpose):
                 headers={
                     'Authorization': f'Bearer {resend_api_key}',
                     'Content-Type': 'application/json',
+                    'User-Agent': 'ProductChain-Backend/1.0',
                 },
                 method='POST',
             )
-            with urllib.request.urlopen(req, timeout=getattr(settings, 'EMAIL_TIMEOUT', 8)) as resp:
-                if resp.status >= 400:
-                    raise EmailDeliveryError('Resend API rejected the OTP email.')
+            try:
+                with urllib.request.urlopen(req, timeout=getattr(settings, 'EMAIL_TIMEOUT', 8)) as resp:
+                    if resp.status >= 400:
+                        raise EmailDeliveryError('Resend API rejected the OTP email.')
+            except urllib.error.HTTPError as http_exc:
+                err_body = http_exc.read().decode('utf-8', errors='replace')
+                logger.error('Resend API error %s for %s: %s', http_exc.code, user.email, err_body)
+                raise EmailDeliveryError('Unable to deliver the OTP email.') from http_exc
         else:
             sent_count = send_mail(
                 subject,
