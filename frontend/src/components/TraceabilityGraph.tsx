@@ -1,9 +1,12 @@
-import { ArrowRight, Beaker, CheckCircle2, Clock3, Factory, Package, Sprout, Truck, XCircle } from 'lucide-react'
+import { ArrowRight, Beaker, CheckCircle2, Clock3, Download, Factory, Package, Sprout, Truck, XCircle } from 'lucide-react'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { farmerApi, type BatchHistoryEvent } from '../api/farmer'
 import { getApiErrorMessage } from '../api/client'
+import { labApi } from '../api/lab'
+import { downloadBlob } from '../api/products'
 import type { HerbBatch } from '../api/types'
+import { useToast } from './ToastProvider'
 import { Button, EmptyState, ErrorState, LoadingState, Modal, StatusBadge } from './UI'
 
 function stageMeta(type: string) {
@@ -37,8 +40,26 @@ export function TraceabilityGraph({
   batch: HerbBatch
   history: BatchHistoryEvent[]
 }) {
+  const { notify } = useToast()
   const [selectedEvent, setSelectedEvent] = useState<BatchHistoryEvent | null>(null)
+  const [downloadingId, setDownloadingId] = useState<string | null>(null)
   const labTests = history.filter((e) => e.event_type === 'LAB_TEST')
+
+  const handleDownloadCertificate = async (test: BatchHistoryEvent) => {
+    if (test.certificate_url) {
+      window.open(test.certificate_url, '_blank', 'noopener,noreferrer')
+      return
+    }
+    setDownloadingId(test.event_id)
+    try {
+      const blob = await labApi.downloadCertificate(test.event_id)
+      downloadBlob(blob, `lab-certificate-${test.event_id}.pdf`)
+    } catch (error) {
+      notify(getApiErrorMessage(error), 'error')
+    } finally {
+      setDownloadingId(null)
+    }
+  }
 
   if (!history.length) {
     return <EmptyState title="No traceability events" message="Workflow events will appear here as the batch moves through the supply chain." />
@@ -149,6 +170,19 @@ export function TraceabilityGraph({
                     <div className="key-value-row"><span>Result summary</span><strong>{selectedEvent.result_summary || '—'}</strong></div>
                     <div className="key-value-row"><span>Observed result</span><strong>{selectedEvent.test_result || '—'}</strong></div>
                     <div className="key-value-row"><span>Remarks</span><strong>{selectedEvent.remarks || '—'}</strong></div>
+                    {selectedEvent.certificate_available && (
+                      <div className="key-value-row">
+                        <span>Certificate</span>
+                        <Button
+                          disabled={downloadingId === selectedEvent.event_id}
+                          onClick={() => void handleDownloadCertificate(selectedEvent)}
+                          variant="secondary"
+                        >
+                          <Download size={13} />
+                          {downloadingId === selectedEvent.event_id ? 'Downloading…' : 'Download certificate'}
+                        </Button>
+                      </div>
+                    )}
                   </>
                 )}
 
@@ -227,6 +261,18 @@ export function TraceabilityGraph({
                         {test.test_date ? `Date: ${test.test_date} · ` : ''}
                         {test.result_summary || test.test_result || 'Pending results'}
                       </div>
+                      {test.certificate_available && (
+                        <div style={{ marginTop: 8 }}>
+                          <Button
+                            disabled={downloadingId === test.event_id}
+                            onClick={() => void handleDownloadCertificate(test)}
+                            variant="secondary"
+                          >
+                            <Download size={13} />
+                            {downloadingId === test.event_id ? 'Downloading…' : 'Download certificate'}
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

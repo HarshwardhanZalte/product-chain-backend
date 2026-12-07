@@ -13,6 +13,7 @@ from drf_spectacular.utils import OpenApiTypes, extend_schema
 
 from factory.models import ManufacturingRecord
 from lab.models import LabTest
+from users.file_views import _file_response
 from users.permissions import IsApprovedBusinessUser, IsVerifiedActiveUser
 from users.services import log_activity
 
@@ -227,6 +228,18 @@ class PublicProductVerificationView(APIView):
                 ],
                 'laboratory_test_status': latest_test.status if latest_test else None,
                 'certificate_available': bool(latest_test and latest_test.certificate_file),
+                'certificate_url': (
+                    request.build_absolute_uri(
+                        reverse(
+                            'product-public-certificate',
+                            kwargs={'qr_reference': product.qr_reference, 'test_id': latest_test.test_id},
+                        )
+                    )
+                    if latest_test
+                    and latest_test.certificate_file
+                    and latest_test.status in (LabTest.Status.APPROVED, LabTest.Status.REJECTED)
+                    else None
+                ),
                 'laboratory_name': (
                     latest_test.laboratory.laboratory_name if latest_test else None
                 ),
@@ -273,6 +286,16 @@ class PublicProductVerificationView(APIView):
                         'result_summary': test.result_summary if test.status in (LabTest.Status.APPROVED, LabTest.Status.REJECTED) else '',
                         'remarks': test.remarks,
                         'certificate_available': bool(test.certificate_file),
+                        'certificate_url': (
+                            request.build_absolute_uri(
+                                reverse(
+                                    'product-public-certificate',
+                                    kwargs={'qr_reference': product.qr_reference, 'test_id': test.test_id},
+                                )
+                            )
+                            if test.certificate_file and test.status in (LabTest.Status.APPROVED, LabTest.Status.REJECTED)
+                            else None
+                        ),
                         'measurements': [
                             {
                                 'analyte': m.analyte,
@@ -444,6 +467,16 @@ class PublicProductVerificationHTMLView(APIView):
                     'result_summary': test.result_summary if test.status in (LabTest.Status.APPROVED, LabTest.Status.REJECTED) else '',
                     'remarks': test.remarks,
                     'certificate_available': bool(test.certificate_file),
+                    'certificate_url': (
+                        request.build_absolute_uri(
+                            reverse(
+                                'product-public-certificate',
+                                kwargs={'qr_reference': product.qr_reference, 'test_id': test.test_id},
+                            )
+                        )
+                        if test.certificate_file and test.status in (LabTest.Status.APPROVED, LabTest.Status.REJECTED)
+                        else None
+                    ),
                     'measurements': [
                         {
                             'analyte': m.analyte,
@@ -531,3 +564,20 @@ class PublicProductVerificationHTMLView(APIView):
             'input_batches': input_batches,
         }
         return render(request, 'product/verify.html', context)
+
+
+class PublicProductLabCertificateView(APIView):
+    permission_classes = (permissions.AllowAny,)
+    authentication_classes = ()
+
+    @extend_schema(responses={200: OpenApiTypes.BINARY, 404: OpenApiTypes.OBJECT})
+    def get(self, request, qr_reference, test_id):
+        product = get_object_or_404(Product, qr_reference=qr_reference)
+        test = get_object_or_404(
+            LabTest.objects.filter(
+                batch__product_links__product=product,
+                status__in=(LabTest.Status.APPROVED, LabTest.Status.REJECTED),
+            ).distinct(),
+            test_id=test_id,
+        )
+        return _file_response(test.certificate_file)
