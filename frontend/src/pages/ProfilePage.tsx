@@ -69,7 +69,7 @@ const profileSchema = z.record(z.string(), z.string()).superRefine((values, ctx)
 type ProfileValues = Record<string, string>
 
 export function ProfilePage() {
-  const { user } = useAuth()
+  const { user, reloadSession } = useAuth()
   const { notify } = useToast()
   const queryClient = useQueryClient()
   const role = user?.role ?? 'ADMIN'
@@ -91,6 +91,7 @@ export function ProfilePage() {
     onSuccess: async () => {
       const currentStatus = query.data?.verification_status
       await queryClient.invalidateQueries({ queryKey: ['profile'] })
+      await reloadSession()
       if (currentStatus === 'VERIFIED') {
         notify('Profile edit request submitted for admin approval. Your verified account remains active.')
       } else {
@@ -131,6 +132,11 @@ export function ProfilePage() {
         </div>
         <StatusBadge value={profileStatus ?? 'Unknown'} />
       </div>
+      {user?.profile_edit && (
+        <div className="alert" style={{ marginBottom: 15 }}>
+          A profile edit request is currently pending administrator approval. Your verified account remains active.
+        </div>
+      )}
       {mutation.error && <div style={{ marginBottom: 15 }}><ErrorState message={getApiErrorMessage(mutation.error)} /></div>}
       <Card title="Business profile" subtitle="Only fields supported by your role’s backend profile are editable.">
         <div className="card-body">

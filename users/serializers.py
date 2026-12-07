@@ -81,6 +81,8 @@ class LogoutSerializer(serializers.Serializer):
 
 
 class UserSerializer(serializers.ModelSerializer):
+    profile_edit = serializers.SerializerMethodField()
+
     class Meta:
         model = User
         fields = (
@@ -92,8 +94,12 @@ class UserSerializer(serializers.ModelSerializer):
             'is_active',
             'is_email_verified',
             'date_joined',
+            'profile_edit',
         )
         read_only_fields = fields
+
+    def get_profile_edit(self, obj) -> bool:
+        return obj.profile_edit_requests.filter(status='PENDING').exists()
 
 
 class DetailResponseSerializer(serializers.Serializer):

@@ -73,6 +73,7 @@ export interface BatchHistoryEvent {
   test_result?: string
   result_summary?: string
   certificate_available?: boolean
+  certificate_url?: string | null
   measurements?: LabMeasurement[]
   product_name?: string
   process_date?: string

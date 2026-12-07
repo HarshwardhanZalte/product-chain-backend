@@ -6,6 +6,7 @@ from .views import (
     ProductListView,
     ProductQRView,
     PublicProductAssetView,
+    PublicProductLabCertificateView,
     PublicProductVerificationView,
     PublicProductVerificationHTMLView
 )
@@ -18,4 +19,9 @@ urlpatterns = [
     path('<uuid:product_id>/assets/<str:asset>/', PublicProductAssetView.as_view(), name='product-asset'),
     path('verify/<str:qr_reference>/', PublicProductVerificationView.as_view()),
     path('verify/<str:qr_reference>/html/', PublicProductVerificationHTMLView.as_view()),
+    path(
+        'verify/<str:qr_reference>/certificates/<uuid:test_id>/',
+        PublicProductLabCertificateView.as_view(),
+        name='product-public-certificate',
+    ),
 ]

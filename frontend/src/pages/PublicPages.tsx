@@ -235,6 +235,8 @@ function VerificationRecord({ verification }: { verification: ProductVerificatio
               test_result: r.test_result,
               result_summary: r.result_summary,
               remarks: r.remarks,
+              certificate_available: r.certificate_available,
+              certificate_url: r.certificate_url,
               measurements: r.measurements,
             })),
             {
@@ -266,7 +268,16 @@ function VerificationRecord({ verification }: { verification: ProductVerificatio
                   {batch.test_date && <KeyValue label="Test date" value={formatDate(batch.test_date)} />}
                   {batch.result_summary && <KeyValue label="Result summary" value={batch.result_summary} />}
                   {batch.test_result && <KeyValue label="Observed lab result" value={batch.test_result} />}
-                  <KeyValue label="Certificate" value={batch.certificate_available ? 'Available to authorized users' : 'Not available'} />
+                  <div className="key-value-row">
+                    <span>Certificate</span>
+                    <strong>
+                      {batch.certificate_url ? (
+                        <a className="inline-link" href={batch.certificate_url} rel="noreferrer" target="_blank">
+                          Download certificate <ArrowRight size={12} />
+                        </a>
+                      ) : batch.certificate_available ? 'Available to authorized users' : 'Not available'}
+                    </strong>
+                  </div>
                 </div>
 
                 <div style={{ marginTop: 18 }}>

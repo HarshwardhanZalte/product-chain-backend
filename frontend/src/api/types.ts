@@ -9,6 +9,7 @@ export interface User {
   is_active: boolean
   is_email_verified: boolean
   date_joined: string
+  profile_edit?: boolean
 }
 
 export interface Tokens {
@@ -269,6 +270,7 @@ export interface ProductVerification {
     }>
     laboratory_test_status: string | null
     certificate_available: boolean
+    certificate_url?: string | null
     laboratory_name: string | null
     test_type?: string | null
     test_date?: string | null
@@ -285,6 +287,7 @@ export interface ProductVerification {
       result_summary: string
       remarks: string
       certificate_available: boolean
+      certificate_url?: string | null
       measurements: LabMeasurement[]
     }>
     transfer_history: Array<{

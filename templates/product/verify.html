@@ -352,7 +352,18 @@
             <div class="kv-row"><span>Status</span><strong><span class="status-badge badge-{{ report.status|lower }}" style="margin:0">{{ report.status }}</span></strong></div>
             {% if report.result_summary %}<div class="kv-row"><span>Result summary</span><strong>{{ report.result_summary }}</strong></div>{% endif %}
             {% if report.test_result %}<div class="kv-row"><span>Observed result</span><strong>{{ report.test_result }}</strong></div>{% endif %}
-            <div class="kv-row"><span>Certificate</span><strong>{% if report.certificate_available %}Available (authorized users){% else %}Not uploaded{% endif %}</strong></div>
+            <div class="kv-row">
+              <span>Certificate</span>
+              <strong>
+                {% if report.certificate_url %}
+                  <a href="{{ report.certificate_url }}" target="_blank" rel="noreferrer">Download Certificate</a>
+                {% elif report.certificate_available %}
+                  Available (authorized users)
+                {% else %}
+                  Not uploaded
+                {% endif %}
+              </strong>
+            </div>
           </div>
           {% if report.measurements %}
           <div style="overflow-x:auto">
